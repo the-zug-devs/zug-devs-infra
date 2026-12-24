@@ -1,4 +1,4 @@
-# zug-devs-infra
+# zug-dev-infra
 
 Terraform + GitHub Actions for The Zug Devs' personal platform. This repo
 manages the infrastructure underneath
@@ -12,27 +12,105 @@ permissions — the same app-repo / infra-repo split used at work.
   `terraform validate`, and `terraform plan`, posting the plan for review.
 - **Merge to `main`** → `terraform apply`, gated by a GitHub Environment
   approval. Nothing applies silently.
-- Until the Databricks secrets are configured, the workflow skips with a
-  notice so the repo stays green pre-setup.
+- Until the Azure/Databricks configuration below is done, the workflow
+  skips with a notice so the repo stays green pre-setup.
 
-Required GitHub secrets (same pair as the app repo):
-`DATABRICKS_HOST` and `DATABRICKS_TOKEN`. Databricks Free Edition has no
-account console or account-level APIs, so OIDC federation cannot be
-configured; a stored credential with an explicit lifetime is used instead.
+Credentials, two separate systems:
 
-## State backend — decision pending
+- **Azure (state):** Entra ID + OIDC federation from GitHub Actions.
+  No stored keys or secrets — only identifier variables
+  (`AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`).
+- **Databricks (resources):** `DATABRICKS_HOST` + `DATABRICKS_TOKEN`
+  GitHub secrets. Databricks Free Edition has no account console or
+  account-level APIs, so OIDC federation cannot be configured there;
+  a stored credential with an explicit lifetime is used instead.
 
-Terraform state needs a home. Not picked yet, deliberately:
+## State backend — Azure Blob Storage
 
-| Option | Pros | Cons |
-| --- | --- | --- |
-| Terraform Cloud (free tier) | Managed state, locking, run history; zero infra to run | Another account; free-tier limits |
-| Azure Blob Storage | Cheap, standard `azurerm` backend, state locking via lease | Needs an Azure subscription + storage account to bootstrap |
-| S3 + DynamoDB | The classic AWS pattern | Needs an AWS account; more moving parts |
+Decided 2026-12-24. Terraform state lives in an Azure storage account
+via the `azurerm` backend (`terraform/backend.tf`):
 
-The backend block in `terraform/main.tf` is commented out until this is
-decided. Local state is fine for the first experiments; do not commit
-`.tfstate` files (see `.gitignore`).
+- **Locking is automatic.** The backend takes a lease on the state
+  blob before writing, so concurrent applies cannot corrupt state.
+  No separate lock table.
+- **Hierarchical namespace (ADLS Gen2) is enabled at creation** —
+  it cannot be turned on later — so the same account doubles as a
+  data lake: `tfstate` container for state, `data` container for
+  future platform data. Both private.
+- **Blob versioning + 30-day soft delete** are on, so a bad apply's
+  state can be rolled back.
+- **Cost is pennies per year.** A ~1 MB state file and a handful of
+  transactions price out near zero. Honest caveat: Azure Blob has no
+  always-free tier (the 5 GB free is 12-months-only on a new account),
+  so this is "effectively free," not literally $0 forever.
+- **State is plain text and can contain secrets.** The container
+  stays private, access is Entra-authenticated only, and no storage
+  account key is used anywhere. Never commit `.tfstate` files
+  (see `.gitignore`).
+
+### One-time setup
+
+1. **Azure account.** Create a free Azure account if needed
+   (https://azure.microsoft.com/free — includes $200 credit for
+   30 days), then install the Azure CLI and sign in:
+
+   ```bash
+   az login
+   az account show   # confirm the intended subscription
+   ```
+
+2. **Bootstrap the state account.** The state account can't be
+   managed by the Terraform config whose state it stores, so it is
+   created once by script (safe to re-run):
+
+   ```bash
+   ./scripts/bootstrap-state.sh
+   ```
+
+   This creates resource group `rg-zug-devs`, storage account
+   `stzugdevs<suffix>` (Standard_LRS, ADLS Gen2, public access off),
+   the `tfstate` and `data` containers, and versioning/soft delete.
+   It prints the values for the next steps. No keys are printed.
+
+3. **Fill in `terraform/backend.tf`** with the printed
+   `resource_group_name` and `storage_account_name` (storage account
+   names are globally unique, hence the suffix), and commit that.
+
+4. **Entra app registration for GitHub OIDC.** In the Azure portal:
+   Microsoft Entra ID → App registrations → New registration
+   (name e.g. `github-zug-dev-infra`, single tenant, no redirect URI).
+   Note the **Application (client) ID** and **Directory (tenant) ID**.
+   Then on that app: Certificates & secrets → Federated credentials →
+   Add credential → GitHub Actions deploying Azure resources, with:
+   - Organization: `the-zug-devs`
+   - Repository: `zug-dev-infra`
+   - Entity type: Branch, branch `main`
+
+   (Add a second federated credential with entity type
+   "Pull request" if PR plans should also read state — they should,
+   for a real plan. Apply stays gated by the GitHub Environment.)
+
+5. **Role assignment.** On the storage account: Access control (IAM)
+   → Add role assignment → **Storage Blob Data Contributor** →
+   assign to the app registration from step 4. Scope it to the
+   storage account, not the subscription. Your own user needs the
+   same role for local `terraform` runs.
+
+6. **GitHub Actions variables** on `the-zug-devs/zug-dev-infra`
+   (Settings → Secrets and variables → Actions → Variables tab —
+   these are identifiers, not secrets):
+   `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`.
+   Plus the Databricks secrets `DATABRICKS_HOST` / `DATABRICKS_TOKEN`
+   when the workspace exists, and required reviewers on the
+   `production` environment (Settings → Environments).
+
+7. **Initialize:**
+
+   ```bash
+   cd terraform
+   terraform init
+   terraform plan
+   ```
 
 ## The Free Edition IaC boundary
 
@@ -54,9 +132,12 @@ That boundary map is part of the portfolio value.
 
 ```text
 terraform/
-  main.tf        provider + backend (pending decision)
+  main.tf        provider configuration
+  backend.tf     azurerm state backend (Entra + OIDC)
   variables.tf   workspace host, app name
   outputs.tf
   app.tf         databricks_app skeleton (verify schema before enabling)
+scripts/
+  bootstrap-state.sh   one-time Azure state-account bootstrap
 .github/workflows/terraform.yml
 ```

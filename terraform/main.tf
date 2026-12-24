@@ -8,16 +8,7 @@ terraform {
     }
   }
 
-  # TODO: state backend decision pending (Terraform Cloud free tier vs
-  # Azure Blob vs S3). See README.md. Until then, local state only —
-  # never commit .tfstate files.
-  #
-  # backend "remote" {
-  #   organization = "the-zug-devs"
-  #   workspaces {
-  #     name = "zug-devs-infra"
-  #   }
-  # }
+  # State backend (Azure Blob, Entra + OIDC) lives in backend.tf.
 }
 
 # Workspace-level provider. Free Edition has no account console or
