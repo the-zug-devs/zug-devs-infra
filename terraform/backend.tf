@@ -24,7 +24,7 @@ terraform {
     resource_group_name  = "rg-zug-devs"     # TODO: confirm after bootstrap
     storage_account_name = "stzugdevsXXXXXX" # TODO: replace XXXXXX with your suffix
     container_name       = "tfstate"
-    key                  = "zug-dev-infra.tfstate"
+    key                  = "zug-devs-infra.tfstate"
 
     use_azuread_auth = true
     use_oidc         = true

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # One-time bootstrap: create the Azure storage account that holds
-# Terraform state for zug-dev-infra.
+# Terraform state for zug-devs-infra.
 #
 # This is the chicken-and-egg step — the state account cannot be
 # managed by the Terraform config whose state it stores, so it is
@@ -153,7 +153,7 @@ Done. Next steps:
    steps 4-5). The identity needs "Storage Blob Data Contributor"
    on this storage account.
 
-3. Set these GitHub Actions variables on the-zug-devs/zug-dev-infra
+3. Set these GitHub Actions variables on the-zug-devs/zug-devs-infra
    (Settings > Secrets and variables > Actions > Variables).
    They are identifiers, not secrets:
      AZURE_SUBSCRIPTION_ID = ${SUBSCRIPTION_ID}

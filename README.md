@@ -1,4 +1,4 @@
-# zug-dev-infra
+# zug-devs-infra
 
 Terraform + GitHub Actions for The Zug Devs' personal platform. This repo
 manages the infrastructure underneath
@@ -92,12 +92,12 @@ via the `azurerm` backend (`terraform/backend.tf`):
 
 4. **Entra app registration for GitHub OIDC.** In the Azure portal:
    Microsoft Entra ID → App registrations → New registration
-   (name e.g. `github-zug-dev-infra`, single tenant, no redirect URI).
+   (name e.g. `github-zug-devs-infra`, single tenant, no redirect URI).
    Note the **Application (client) ID** and **Directory (tenant) ID**.
    Then on that app: Certificates & secrets → Federated credentials →
    Add credential → GitHub Actions deploying Azure resources, with:
    - Organization: `the-zug-devs`
-   - Repository: `zug-dev-infra`
+   - Repository: `zug-devs-infra`
    - Entity type: Branch, branch `main`
 
    (Add a second federated credential with entity type
@@ -110,7 +110,7 @@ via the `azurerm` backend (`terraform/backend.tf`):
    storage account, not the subscription. Your own user needs the
    same role for local `terraform` runs.
 
-6. **GitHub Actions variables** on `the-zug-devs/zug-dev-infra`
+6. **GitHub Actions variables** on `the-zug-devs/zug-devs-infra`
    (Settings → Secrets and variables → Actions → Variables tab —
    these are identifiers, not secrets):
    `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`.
