@@ -2,9 +2,34 @@
 
 Terraform + GitHub Actions for The Zug Devs' personal platform. This repo
 manages the infrastructure underneath
-[zug-devs-hq](https://github.com/the-zug-devs/zug-devs-hq) — the Databricks
-App resource, Lakebase project, SQL warehouse configuration, and workspace
-permissions — the same app-repo / infra-repo split used at work.
+[zug-devs-hq](https://github.com/the-zug-devs/zug-devs-hq) — the Azure
+Container App hosting the app, the Azure Databricks workspace hosting
+paid Lakebase, and Log Analytics — the same app-repo / infra-repo split
+used at work.
+
+## Target architecture (decided 2026-12-25)
+
+Everything in one Azure subscription (pay-as-you-go), region
+`centralus` by default:
+
+- **App tier: Azure Container Apps** (Consumption, min replicas 0).
+  True scale-to-zero inside a monthly free grant — ~$0 at personal
+  scale. Databricks Apps was rejected for the app tier: no idle
+  auto-stop for code-first apps, ~$150/month idle for a Medium app
+  (scale-to-zero exists only in Beta for Genie App Builder
+  micro-apps).
+- **Data tier: paid Lakebase** in an Azure Databricks workspace
+  (Premium SKU, required for Unity Catalog + Lakebase). Paid tiers
+  exclude training on customer data; Free Edition reserves training
+  rights, so real wealth/health values live only in paid Lakebase.
+  Lakebase scales to zero; expected cost pennies to a few
+  dollars/month.
+- **State:** ADLS Gen2 storage, outside Terraform (see below).
+- Full decision record, diagram, and costs:
+  [zug-devs-hq/docs/architecture.md](https://github.com/the-zug-devs/zug-devs-hq/blob/main/docs/architecture.md).
+
+Nothing is applied yet — this repo is code plus the
+plan → show → approve → apply flow below.
 
 ## How changes flow
 
@@ -130,31 +155,33 @@ via the `azurerm` backend (`terraform/backend.tf`):
    terraform plan
    ```
 
-## The Free Edition IaC boundary
+## Notes
 
-A goal of this repo is documenting, empirically, what infrastructure as
-code can and cannot reach on Databricks Free Edition:
-
-- **No account console, no account-level APIs.** Account-level resources
-  (account service principals, federation policies, metastore assignment)
-  are out of Terraform's reach here.
-- **Workspace-level resources** (apps, Lakebase projects, warehouses,
-  workspace permissions) should be manageable — each one gets verified
-  against the live workspace before its resource block is uncommented.
-- One workspace, one metastore, serverless only, daily fair-use quota.
-
-Findings get recorded here as they are confirmed, including failures.
-That boundary map is part of the portfolio value.
+- The resource group is created by the bootstrap script (it holds the
+  state account) and read by Terraform as a data source
+  (`manage_resource_group = false`), so no apply can endanger state
+  storage.
+- The Container App's live image tag is owned by CI
+  (`az containerapp update`); Terraform ignores image drift.
+- `DATABASE_URL` / `ZUG_API_KEY` reach the app as Container Apps
+  secrets from sensitive Terraform variables, declared only once real
+  values exist. The app fails closed without them.
+- The Lakebase project itself is created inside the Databricks
+  workspace once it exists; its connection string then feeds
+  `TF_VAR_database_url`.
 
 ## Layout
 
 ```text
 terraform/
-  main.tf        provider configuration
-  backend.tf     azurerm state backend (Entra + OIDC)
-  variables.tf   workspace host, app name
-  outputs.tf
-  app.tf         databricks_app skeleton (verify schema before enabling)
+  main.tf            providers (azurerm + databricks), tags
+  backend.tf         azurerm state backend (Entra + OIDC)
+  variables.tf       region, image, secrets, workspace name
+  resource_group.tf  bootstrap-owned RG (data source) + Log Analytics
+  container_app.tf   ACA environment + zug-devs-hq app (scale-to-zero)
+  databricks.tf      Azure Databricks workspace (Premium, for Lakebase)
+  app.tf             why there is no databricks_app resource
+  outputs.tf         app URL, workspace URL
 scripts/
   bootstrap-state.sh   one-time Azure state-account bootstrap
 .github/workflows/terraform.yml
