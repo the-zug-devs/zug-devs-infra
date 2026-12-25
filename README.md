@@ -8,12 +8,23 @@ permissions — the same app-repo / infra-repo split used at work.
 
 ## How changes flow
 
+Plan → show it → get approval → apply:
+
 - **Pull request** → GitHub Actions runs `terraform fmt -check`,
-  `terraform validate`, and `terraform plan`, posting the plan for review.
-- **Merge to `main`** → `terraform apply`, gated by a GitHub Environment
-  approval. Nothing applies silently.
-- Until the Azure/Databricks configuration below is done, the workflow
-  skips with a notice so the repo stays green pre-setup.
+  `terraform validate`, and `terraform plan`, and posts the plan as a
+  PR comment (updated in place on each push) for review.
+- **Merge to `main`** → plan runs again and the plan file is saved as
+  a workflow artifact; the apply job then waits for approval on the
+  `production` GitHub Environment and applies **that saved plan file**
+  (`terraform apply tfplan`) — never a fresh re-plan. What was shown
+  is what gets applied. A concurrency group prevents racing applies.
+- **Approval gate setup (required):** add required reviewers to the
+  `production` environment (Settings → Environments → production →
+  Required reviewers). Until that is configured, the environment
+  exists but gates nothing — apply would run without waiting.
+- Until the Azure configuration below is done, the workflow skips
+  with a notice so the repo stays green pre-setup. Absent Databricks
+  secrets do not block Azure-only plans.
 
 Credentials, two separate systems:
 
@@ -70,7 +81,10 @@ via the `azurerm` backend (`terraform/backend.tf`):
    This creates resource group `rg-zug-devs`, storage account
    `stzugdevs<suffix>` (Standard_LRS, ADLS Gen2, public access off),
    the `tfstate` and `data` containers, and versioning/soft delete.
-   It prints the values for the next steps. No keys are printed.
+   Shared-key access is disabled (Entra auth only). Re-running reuses
+   the existing `stzugdevs*` account in the resource group — it never
+   creates a second one. It prints the values for the next steps.
+   No keys are printed.
 
 3. **Fill in `terraform/backend.tf`** with the printed
    `resource_group_name` and `storage_account_name` (storage account
@@ -101,8 +115,12 @@ via the `azurerm` backend (`terraform/backend.tf`):
    these are identifiers, not secrets):
    `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`.
    Plus the Databricks secrets `DATABRICKS_HOST` / `DATABRICKS_TOKEN`
-   when the workspace exists, and required reviewers on the
-   `production` environment (Settings → Environments).
+   when the workspace exists, and **required reviewers on the
+   `production` environment** (Settings → Environments → production) —
+   that reviewer list is the approval gate for apply; without it,
+   nothing waits for approval. Branch protection on `main`
+   (Settings → Branches) is likewise owner-configured; recommended:
+   require a pull request and the Terraform plan check before merging.
 
 7. **Initialize:**
 

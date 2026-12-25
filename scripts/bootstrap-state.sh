@@ -19,19 +19,43 @@
 # intended subscription selected (`az account show` to check).
 #
 # Usage:
-#   ./scripts/bootstrap-state.sh              # random 6-digit suffix
+#   ./scripts/bootstrap-state.sh              # reuses existing account
+#                                             # in the resource group if
+#                                             # present; otherwise derives
+#                                             # a deterministic suffix
+#                                             # from the subscription ID
 #   STORAGE_SUFFIX=123456 ./scripts/bootstrap-state.sh
 #   LOCATION=eastus ./scripts/bootstrap-state.sh
 #
-# Safe to re-run: existing resources are detected and left alone.
+# Safe to re-run (idempotent): if a stzugdevs* storage account already
+# exists in the resource group it is reused, never duplicated.
 # No keys or secrets are printed or stored.
 
 set -euo pipefail
 
 RESOURCE_GROUP="${RESOURCE_GROUP:-rg-zug-devs}"
 LOCATION="${LOCATION:-centralus}"
-STORAGE_SUFFIX="${STORAGE_SUFFIX:-$(printf '%06d' $((RANDOM % 1000000)))}"
-STORAGE_ACCOUNT="${STORAGE_ACCOUNT:-stzugdevs${STORAGE_SUFFIX}}"
+
+# Idempotency: reuse an existing stzugdevs* account in the resource
+# group before inventing a name. Only if none exists do we derive a
+# deterministic suffix from the subscription ID (same subscription ->
+# same name on every run), unless STORAGE_SUFFIX/STORAGE_ACCOUNT is set.
+if [ -z "${STORAGE_ACCOUNT:-}" ]; then
+  EXISTING="$(az storage account list \
+    --resource-group "${RESOURCE_GROUP}" \
+    --query "[?starts_with(name, 'stzugdevs')].name | [0]" \
+    -o tsv 2>/dev/null || true)"
+  if [ -n "${EXISTING}" ] && [ "${EXISTING}" != "None" ]; then
+    STORAGE_ACCOUNT="${EXISTING}"
+    echo "Reusing existing storage account: ${STORAGE_ACCOUNT}"
+  else
+    if [ -z "${STORAGE_SUFFIX:-}" ]; then
+      SUB_ID="$(az account show --query id -o tsv)"
+      STORAGE_SUFFIX="$(printf '%s' "${SUB_ID}" | cksum | awk '{printf "%06d", $1 % 1000000}')"
+    fi
+    STORAGE_ACCOUNT="stzugdevs${STORAGE_SUFFIX}"
+  fi
+fi
 
 echo "Subscription: $(az account show --query name -o tsv)"
 echo "Resource group:  ${RESOURCE_GROUP} (${LOCATION})"
@@ -72,11 +96,21 @@ else
     --kind StorageV2 \
     --enable-hierarchical-namespace true \
     --allow-blob-public-access false \
+    --allow-shared-key-access false \
     --min-tls-version TLS1_2 \
     --https-only true \
     --output none
   echo "Storage account created: ${STORAGE_ACCOUNT}"
 fi
+
+# Enforce no shared-key access even on a pre-existing account, matching
+# the Entra-only auth story in backend.tf / README.
+az storage account update \
+  --name "${STORAGE_ACCOUNT}" \
+  --resource-group "${RESOURCE_GROUP}" \
+  --allow-shared-key-access false \
+  --output none
+echo "Shared-key access disabled (Entra auth only)."
 
 # --- Containers -----------------------------------------------------
 # --auth-mode login uses your Entra identity; no account key involved.

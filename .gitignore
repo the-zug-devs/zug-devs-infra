@@ -4,6 +4,8 @@
 *.tfstate.*
 *.tfplan
 plan.txt
+*.tfplan
+tfplan
 crash.log
 crash.*.log
 override.tf
