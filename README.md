@@ -7,6 +7,9 @@ Container App hosting the app, the Azure Databricks workspace hosting
 paid Lakebase, and Log Analytics — the same app-repo / infra-repo split
 used at work.
 
+> **Public repo:** no secrets, IDs, or personal values are ever
+> committed here. See [AGENTS.md](AGENTS.md).
+
 ## Target architecture (decided 2026-12-25)
 
 Everything in one Azure subscription (pay-as-you-go), region
