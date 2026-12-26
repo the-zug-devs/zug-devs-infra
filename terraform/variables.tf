@@ -71,3 +71,34 @@ variable "tags" {
   type        = map(string)
   default     = {}
 }
+
+variable "entra_tenant_id" {
+  description = "Entra tenant ID for Easy Auth (single-tenant app registration). Required, no default: a plan without the Entra variables fails rather than deploying an open app. See docs/entra-easy-auth.md."
+  type        = string
+
+  validation {
+    condition     = length(trimspace(var.entra_tenant_id)) > 0
+    error_message = "entra_tenant_id must be set (Easy Auth is fail-closed)."
+  }
+}
+
+variable "entra_client_id" {
+  description = "Application (client) ID of the Entra app registration used by ACA Easy Auth. Required, no default. See docs/entra-easy-auth.md."
+  type        = string
+
+  validation {
+    condition     = length(trimspace(var.entra_client_id)) > 0
+    error_message = "entra_client_id must be set (Easy Auth is fail-closed)."
+  }
+}
+
+variable "entra_client_secret" {
+  description = "Client secret for the Entra Easy Auth app registration, stored as a Container Apps secret and referenced by the auth config. Required, no default. Supply via TF_VAR_entra_client_secret from a secret store, never commit."
+  type        = string
+  sensitive   = true
+
+  validation {
+    condition     = length(var.entra_client_secret) > 0
+    error_message = "entra_client_secret must be set (Easy Auth is fail-closed)."
+  }
+}

@@ -31,15 +31,22 @@ resource "azurerm_container_app" "hq" {
   # value is rejected by Azure, and the app is designed to run
   # fail-closed without them (writes 503 until ZUG_API_KEY is set).
   dynamic "secret" {
-    for_each = var.database_url != "" ? [1] : []
+    for_each = nonsensitive(var.database_url != "") ? toset(["set"]) : toset([])
     content {
       name  = "database-url"
       value = var.database_url
     }
   }
 
+  # Referenced by the Easy Auth config (auth.tf) as
+  # clientSecretSettingName. Variable is required/non-empty.
+  secret {
+    name  = "entra-client-secret"
+    value = var.entra_client_secret
+  }
+
   dynamic "secret" {
-    for_each = var.zug_api_key != "" ? [1] : []
+    for_each = nonsensitive(var.zug_api_key != "") ? toset(["set"]) : toset([])
     content {
       name  = "zug-api-key"
       value = var.zug_api_key
@@ -56,8 +63,21 @@ resource "azurerm_container_app" "hq" {
       cpu    = var.container_cpu
       memory = var.container_memory
 
+      # Production posture: interactive docs off, Easy Auth
+      # principal headers trusted (only true behind ACA's edge —
+      # see zug-devs-hq app/auth.py).
+      env {
+        name  = "ZUG_ENV"
+        value = "production"
+      }
+
+      env {
+        name  = "ZUG_TRUST_EASY_AUTH_HEADERS"
+        value = "true"
+      }
+
       dynamic "env" {
-        for_each = var.database_url != "" ? [1] : []
+        for_each = nonsensitive(var.database_url != "") ? toset(["set"]) : toset([])
         content {
           name        = "DATABASE_URL"
           secret_name = "database-url"
@@ -65,7 +85,7 @@ resource "azurerm_container_app" "hq" {
       }
 
       dynamic "env" {
-        for_each = var.zug_api_key != "" ? [1] : []
+        for_each = nonsensitive(var.zug_api_key != "") ? toset(["set"]) : toset([])
         content {
           name        = "ZUG_API_KEY"
           secret_name = "zug-api-key"

@@ -10,6 +10,12 @@ terraform {
       source  = "databricks/databricks"
       version = "~> 1.60"
     }
+    # azurerm has no container app auth config resource; azapi
+    # manages Microsoft.App/containerApps/authConfigs (auth.tf).
+    azapi = {
+      source  = "azure/azapi"
+      version = "~> 2.0"
+    }
   }
 
   # State backend (Azure Blob, Entra + OIDC) lives in backend.tf.
@@ -39,3 +45,6 @@ locals {
     var.tags,
   )
 }
+
+# AzAPI uses the same Entra + OIDC credentials as azurerm.
+provider "azapi" {}
