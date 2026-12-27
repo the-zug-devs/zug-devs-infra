@@ -63,7 +63,7 @@ header OR `X-API-Key`).
    instead need the **Application Administrator** directory role
    — in a personal tenant your account is likely Global
    Administrator already, which covers it.
-4. GitHub variables: `ZUG_DEVS_GITHUB_OIDC_CLIENT_ID` / `ZUG_DEVS_ENTRA_TENANT_ID` /
+4. GitHub variables: `ZUG_DEVS_AZURE_GITHUB_OIDC_CLIENT_ID` / `ZUG_DEVS_ENTRA_TENANT_ID` /
    `ZUG_DEVS_AZURE_SUBSCRIPTION_ID` (OIDC), plus
    `TF_VAR_owner_entra_object_id` = your Entra user object ID
    (portal → Entra ID → Users → your account → Object ID; an

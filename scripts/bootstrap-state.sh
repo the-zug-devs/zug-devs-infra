@@ -158,7 +158,7 @@ Done. Next steps:
    They are identifiers, not secrets:
      ZUG_DEVS_AZURE_SUBSCRIPTION_ID = ${SUBSCRIPTION_ID}
      ZUG_DEVS_ENTRA_TENANT_ID       = ${TENANT_ID}
-     ZUG_DEVS_GITHUB_OIDC_CLIENT_ID       = <client ID of the app registration>
+     ZUG_DEVS_AZURE_GITHUB_OIDC_CLIENT_ID       = <client ID of the app registration>
 
 4. Locally: cd terraform && terraform init
 EOF

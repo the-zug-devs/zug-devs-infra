@@ -58,7 +58,7 @@ Credentials, two separate systems:
 
 - **Azure (state):** Entra ID + OIDC federation from GitHub Actions.
   No stored keys or secrets — only identifier variables
-  (`ZUG_DEVS_GITHUB_OIDC_CLIENT_ID`, `ZUG_DEVS_ENTRA_TENANT_ID`, `ZUG_DEVS_AZURE_SUBSCRIPTION_ID`).
+  (`ZUG_DEVS_AZURE_GITHUB_OIDC_CLIENT_ID`, `ZUG_DEVS_ENTRA_TENANT_ID`, `ZUG_DEVS_AZURE_SUBSCRIPTION_ID`).
 - **Databricks (resources):** `DATABRICKS_HOST` + `DATABRICKS_TOKEN`
   GitHub secrets. Databricks Free Edition has no account console or
   account-level APIs, so OIDC federation cannot be configured there;
@@ -141,7 +141,7 @@ via the `azurerm` backend (`terraform/backend.tf`):
 6. **GitHub Actions variables** on `the-zug-devs/zug-devs-infra`
    (Settings → Secrets and variables → Actions → Variables tab —
    these are identifiers, not secrets):
-   `ZUG_DEVS_GITHUB_OIDC_CLIENT_ID`, `ZUG_DEVS_ENTRA_TENANT_ID`, `ZUG_DEVS_AZURE_SUBSCRIPTION_ID`.
+   `ZUG_DEVS_AZURE_GITHUB_OIDC_CLIENT_ID`, `ZUG_DEVS_ENTRA_TENANT_ID`, `ZUG_DEVS_AZURE_SUBSCRIPTION_ID`.
    Plus `TF_VAR_owner_entra_object_id` (your Entra user object
    ID — the only account assigned to the Easy Auth app). The
    Easy Auth registration itself is Terraform-managed
