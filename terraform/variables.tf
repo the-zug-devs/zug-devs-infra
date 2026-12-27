@@ -147,3 +147,47 @@ variable "lakebase_suspend_timeout" {
     error_message = "lakebase_suspend_timeout must be whole seconds, e.g. \"60s\"."
   }
 }
+
+variable "log_analytics_daily_quota_gb" {
+  description = "Daily Log Analytics ingestion cap in GB. Normal volume is megabytes (inside the 5 GB/month free ingestion); 0.5 caps a logging-loop or attack-traffic worst case at roughly $1.15/day beyond the free grant. Tradeoff: once tripped, ingestion stops and logs go blind for the rest of the day."
+  type        = number
+  default     = 0.5
+
+  validation {
+    condition     = var.log_analytics_daily_quota_gb > 0
+    error_message = "log_analytics_daily_quota_gb must be positive (the cap is the guardrail; do not disable it)."
+  }
+}
+
+variable "budget_amount" {
+  description = "Monthly budget amount (billing currency) for the platform resource group. Expected spend is ~$2-5/month; $10 alerts well before anything hurts. Budgets notify only, never stop spend."
+  type        = number
+  default     = 10
+
+  validation {
+    condition     = var.budget_amount > 0
+    error_message = "budget_amount must be positive."
+  }
+}
+
+variable "budget_contact_emails" {
+  description = "Email addresses for budget alert notifications. Supply via TF_VAR_budget_contact_emails at apply time, never commit (public repo). Empty list (default) means the budget resource is not created; set at least one address to activate it."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for e in var.budget_contact_emails : can(regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", e))])
+    error_message = "budget_contact_emails entries must be email addresses."
+  }
+}
+
+variable "budget_start_date" {
+  description = "Budget start date override, RFC3339 first-of-month (e.g. \"2027-01-01T00:00:00Z\"). Empty (default) uses the first of the apply month, frozen by ignore_changes so later plans do not churn."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.budget_start_date == "" || can(regex("^[0-9]{4}-[0-9]{2}-01T00:00:00Z$", var.budget_start_date))
+    error_message = "budget_start_date must be empty or a first-of-month RFC3339 timestamp like \"2027-01-01T00:00:00Z\"."
+  }
+}
