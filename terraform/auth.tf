@@ -13,9 +13,10 @@
 # resource, so this uses azapi against the ARM child resource
 # Microsoft.App/containerApps/authConfigs (always named "current").
 #
-# Fail-closed: the Entra variables have no defaults — a plan without
-# them fails rather than deploying an open app. Registration steps
-# and order of operations: docs/entra-easy-auth.md.
+# The app registration itself is Terraform-managed (entra.tf);
+# only the GitHub OIDC deploy identity is manual bootstrap.
+# Fail-closed: var.owner_entra_object_id has no default.
+# Details: docs/entra-easy-auth.md.
 
 
 # Shared by prod (below) and dev (dev.tf): same Entra registration,
@@ -41,16 +42,16 @@ locals {
         azureActiveDirectory = {
           enabled = true
           registration = {
-            clientId                = var.entra_client_id
+            clientId                = azuread_application.easy_auth.client_id
             clientSecretSettingName = "entra-client-secret"
-            openIdIssuer            = "https://login.microsoftonline.com/${var.entra_tenant_id}/v2.0"
+            openIdIssuer            = "https://login.microsoftonline.com/${data.azuread_client_config.current.tenant_id}/v2.0"
           }
           validation = {
             # ID-token audience is the client ID; api:// form covers
             # an Application ID URI set on the registration.
             allowedAudiences = [
-              var.entra_client_id,
-              "api://${var.entra_client_id}",
+              azuread_application.easy_auth.client_id,
+              "api://${azuread_application.easy_auth.client_id}",
             ]
           }
           login = {

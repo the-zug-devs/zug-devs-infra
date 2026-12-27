@@ -142,10 +142,14 @@ via the `azurerm` backend (`terraform/backend.tf`):
    (Settings → Secrets and variables → Actions → Variables tab —
    these are identifiers, not secrets):
    `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`.
-   Plus the Easy Auth values from `docs/entra-easy-auth.md`
-   (variables `ENTRA_TENANT_ID` / `ENTRA_CLIENT_ID`, secret
-   `ENTRA_CLIENT_SECRET` — required before the first plan; the
-   Entra Terraform variables have no defaults by design).
+   Plus `TF_VAR_owner_entra_object_id` (your Entra user object
+   ID — the only account assigned to the Easy Auth app). The
+   Easy Auth registration itself is Terraform-managed
+   (`terraform/entra.tf`); the deployer needs Microsoft Graph
+   `Application.ReadWrite.OwnedBy` + admin consent — see
+   `docs/entra-easy-auth.md`. No Entra client secret exists as a
+   variable or GitHub secret: Entra generates it during apply
+   and Terraform writes it straight into both Key Vaults.
    Plus the Databricks secrets `DATABRICKS_HOST` / `DATABRICKS_TOKEN`
    when the workspace exists, and **required reviewers on the
    `production` environment** (Settings → Environments → production) —
@@ -182,9 +186,10 @@ via the `azurerm` backend (`terraform/backend.tf`):
   Muse, distinct from Entra human auth) in the prd vault,
   `lakebase-database-url-dev`, `zug-devs-agent-api-key-dev` in
   the dev vault — plus `entra-client-secret` stored as a copy in
-  **both** vaults (one Entra registration for both apps, so no
-  suffix; each app reads only its own vault). Values
-  arrive via sensitive Terraform variables at apply time, never
+  **both** vaults (one Terraform-managed Entra registration for
+  both apps, so no suffix; each app reads only its own vault;
+  the value is Entra-generated during apply, never a variable).
+  Other values arrive via sensitive Terraform variables at apply time, never
   committed; optional secrets are created only once real values
   exist, and the app fails closed without them. The Container App
   reads them as Key Vault references (versionless URIs) via a
@@ -224,7 +229,7 @@ boundary — dev identity cannot read prod secrets. See
 
 ```text
 terraform/
-  main.tf            providers (azurerm + databricks + azapi), tags
+  main.tf            providers (azurerm + databricks + azapi + azuread), tags
   backend.tf         azurerm state backend (Entra + OIDC)
   variables.tf       region, image, secrets, workspace name
   resource_group.tf  bootstrap-owned RG (data source) + Log Analytics
@@ -234,11 +239,12 @@ terraform/
   lakebase.tf        Lakebase project/branch/endpoint (min CU, 60s suspend)
   budget.tf          $10/mo budget alert guardrail
   auth.tf            ACA Easy Auth (Entra) via azapi; /api/wealth/* exempt
+  entra.tf           Easy Auth app registration (Terraform-managed)
   databricks.tf      Azure Databricks workspace (Premium, for Lakebase)
   app.tf             why there is no databricks_app resource
   outputs.tf         app URL, workspace URL
 docs/
-  entra-easy-auth.md   Martin's portal steps for Easy Auth, in order
+  entra-easy-auth.md   manual OIDC bootstrap + Terraform-managed Easy Auth
 scripts/
   bootstrap-state.sh   one-time Azure state-account bootstrap
 .github/workflows/terraform.yml

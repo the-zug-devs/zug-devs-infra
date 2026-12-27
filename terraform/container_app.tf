@@ -50,7 +50,7 @@ resource "azurerm_container_app" "hq" {
   }
 
   # Referenced by the Easy Auth config (auth.tf) as
-  # clientSecretSettingName. Variable is required/non-empty.
+  # clientSecretSettingName. Value is Terraform-generated (entra.tf).
   secret {
     name                = "entra-client-secret"
     key_vault_secret_id = azurerm_key_vault_secret.entra_client_secret.versionless_id

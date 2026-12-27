@@ -17,6 +17,13 @@ terraform {
       source  = "azure/azapi"
       version = "~> 2.0"
     }
+    # Easy Auth app registration is Terraform-managed (entra.tf).
+    # The GitHub OIDC deploy identity is NOT: it is the trust anchor
+    # Terraform runs as, created once by hand (docs/entra-easy-auth.md).
+    azuread = {
+      source  = "hashicorp/azuread"
+      version = "~> 3.0"
+    }
   }
 
   # State backend (Azure Blob, Entra + OIDC) lives in backend.tf.
@@ -49,3 +56,8 @@ locals {
 
 # AzAPI uses the same Entra + OIDC credentials as azurerm.
 provider "azapi" {}
+
+# Same Entra + OIDC credentials (ARM_* env in CI, az login locally).
+# The deployer needs Microsoft Graph application permissions to
+# manage the Easy Auth registration — see docs/entra-easy-auth.md.
+provider "azuread" {}

@@ -33,9 +33,9 @@
 # dev Lakebase endpoint is pinned 0.5 CU / 60s suspend like prod
 # (lakebase.tf). Budget + Log Analytics cap cover both apps.
 #
-# Easy Auth: same Entra app registration as prod; the dev app's
-# redirect URI (https://<dev-fqdn>/.auth/login/aad/callback) must
-# be added to the registration after first deploy (checklist).
+# Easy Auth: same Terraform-managed Entra registration as prod
+# (entra.tf derives both redirect URIs from the ACA environment
+# default domain — no portal step after deploy).
 
 resource "azurerm_user_assigned_identity" "dev" {
   count = var.enable_dev ? 1 : 0
@@ -114,15 +114,15 @@ resource "azurerm_key_vault_secret" "dev_zug_devs_agent_api_key" {
   depends_on = [azurerm_role_assignment.key_vault_secrets_officer_deployer_dev]
 }
 
-# Dev copy of the shared Entra client secret (same value/variable
-# as the prd copy in keyvault.tf) so the dev app reads only the
-# dev vault. Rotating the registration secret means updating the
-# variable once; apply writes both copies.
+# Dev copy of the shared Entra client secret (Terraform-generated,
+# entra.tf; same value as the prd copy in keyvault.tf) so the dev
+# app reads only the dev vault. Rotation: bump
+# var.entra_client_secret_rotation_id and apply; both copies update.
 resource "azurerm_key_vault_secret" "entra_client_secret_dev" {
   count = var.enable_dev ? 1 : 0
 
   name         = "entra-client-secret"
-  value        = var.entra_client_secret
+  value        = azuread_application_password.easy_auth.value
   key_vault_id = azurerm_key_vault.dev[0].id
   content_type = "Entra Easy Auth client secret (shared prd/dev registration; dev vault copy)"
   tags         = merge(local.common_tags, { environment = "dev" })
@@ -246,7 +246,6 @@ resource "azurerm_container_app" "dev" {
 }
 
 # Easy Auth for dev: same Entra registration, same exemptions.
-# Remember the dev redirect URI on the registration (checklist).
 resource "azapi_resource" "dev_auth" {
   count = var.enable_dev ? 1 : 0
 

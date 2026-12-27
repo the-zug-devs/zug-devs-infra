@@ -59,7 +59,7 @@ output "app_identity_principal_id" {
 }
 
 output "dev_container_app_url" {
-  description = "Public URL of the dev Container App (empty when enable_dev=false). Add its /.auth/login/aad/callback to the Entra registration redirect URIs."
+  description = "Public URL of the dev Container App (empty when enable_dev=false). Its Easy Auth redirect URI is registered by Terraform (entra.tf)."
   value       = var.enable_dev ? "https://${azurerm_container_app.dev[0].ingress[0].fqdn}" : ""
 }
 
@@ -71,4 +71,14 @@ output "lakebase_dev_branch_name" {
 output "lakebase_dev_endpoint_name" {
   description = "Lakebase dev endpoint resource path; connection host/credentials come from the workspace UI or API, never from Terraform outputs."
   value       = var.enable_lakebase && var.enable_dev ? databricks_postgres_endpoint.dev[0].name : ""
+}
+
+output "easy_auth_client_id" {
+  description = "Application (client) ID of the Terraform-managed Easy Auth registration (identifier, not a secret)."
+  value       = azuread_application.easy_auth.client_id
+}
+
+output "easy_auth_client_secret_end_date" {
+  description = "Expiry of the Terraform-generated Easy Auth client secret. Rotate before this by bumping var.entra_client_secret_rotation_id and applying."
+  value       = azuread_application_password.easy_auth.end_date
 }
