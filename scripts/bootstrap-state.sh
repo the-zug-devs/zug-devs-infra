@@ -156,9 +156,9 @@ Done. Next steps:
 3. Set these GitHub Actions variables on the-zug-devs/zug-devs-infra
    (Settings > Secrets and variables > Actions > Variables).
    They are identifiers, not secrets:
-     AZURE_SUBSCRIPTION_ID = ${SUBSCRIPTION_ID}
-     AZURE_TENANT_ID       = ${TENANT_ID}
-     AZURE_CLIENT_ID       = <client ID of the app registration>
+     ZUG_DEVS_AZURE_SUBSCRIPTION_ID = ${SUBSCRIPTION_ID}
+     ZUG_DEVS_ENTRA_TENANT_ID       = ${TENANT_ID}
+     ZUG_DEVS_GITHUB_OIDC_CLIENT_ID       = <client ID of the app registration>
 
 4. Locally: cd terraform && terraform init
 EOF
