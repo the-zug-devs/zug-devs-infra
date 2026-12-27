@@ -170,12 +170,34 @@ via the `azurerm` backend (`terraform/backend.tf`):
   storage.
 - The Container App's live image tag is owned by CI
   (`az containerapp update`); Terraform ignores image drift.
-- `DATABASE_URL` / `ZUG_API_KEY` reach the app as Container Apps
-  secrets from sensitive Terraform variables, declared only once real
-  values exist. The app fails closed without them.
+- Secrets live in **Azure Key Vault** (`keyvault.tf`, Standard tier,
+  RBAC authorization): `lakebase-database-url`,
+  `zug-devs-agent-api-key` (the agent client credential — Muse,
+  distinct from Entra human auth), and `entra-client-secret`. Values
+  arrive via sensitive Terraform variables at apply time, never
+  committed; optional secrets are created only once real values
+  exist, and the app fails closed without them. The Container App
+  reads them as Key Vault references (versionless URIs) via a
+  user-assigned identity holding Key Vault Secrets User; the
+  deployer holds Secrets Officer.
+- **Rotation:** update the variable and apply, or set a new secret
+  version in the vault directly (`az keyvault secret set`) — ACA
+  picks up versionless references within ~30 minutes and restarts
+  consuming revisions. If you rotate in the vault only, also update
+  the variable source, or the next Terraform apply reverts it.
 - The Lakebase project itself is created inside the Databricks
   workspace once it exists; its connection string then feeds
-  `TF_VAR_database_url`.
+  `TF_VAR_lakebase_database_url`.
+
+## Environments
+
+Prod + dev (`enable_dev`, default true): second scale-to-zero
+Container App in the same environment, own identity, per-env Key
+Vault secrets (`dev-*`), Lakebase dev branch seeded with generic
+sample data only. Ordering matters — dev branch is created from an
+empty prod before private seeding. One vault serves both; Key Vault
+RBAC is vault-scoped, so isolation is distinct secrets/identities,
+not a vault boundary. See `terraform/dev.tf`.
 
 ## Layout
 
@@ -186,6 +208,10 @@ terraform/
   variables.tf       region, image, secrets, workspace name
   resource_group.tf  bootstrap-owned RG (data source) + Log Analytics
   container_app.tf   ACA environment + zug-devs-hq app (scale-to-zero)
+  keyvault.tf        Key Vault + RBAC + app identity + secrets
+  dev.tf             dev environment (app, identity, dev-* secrets, auth)
+  lakebase.tf        Lakebase project/branch/endpoint (min CU, 60s suspend)
+  budget.tf          $10/mo budget alert guardrail
   auth.tf            ACA Easy Auth (Entra) via azapi; /api/wealth/* exempt
   databricks.tf      Azure Databricks workspace (Premium, for Lakebase)
   app.tf             why there is no databricks_app resource

@@ -1,7 +1,7 @@
 # ACA Easy Auth (Entra ID) — decided 2026-12-25.
 #
 # Humans: Entra-gated browser surface, unauthenticated requests
-# redirect to login. Machines: /api/wealth/* is exempted at the edge
+# redirect to login. Agent: /api/wealth/* is exempted at the edge
 # so Muse can read/write metrics with the API key; the app itself
 # authorizes those routes (principal header OR X-API-Key — see
 # zug-devs-hq app/auth.py). /api/health is exempt for probes.
@@ -17,12 +17,11 @@
 # them fails rather than deploying an open app. Registration steps
 # and order of operations: docs/entra-easy-auth.md.
 
-resource "azapi_resource" "hq_auth" {
-  type      = "Microsoft.App/containerApps/authConfigs@2024-03-01"
-  name      = "current"
-  parent_id = azurerm_container_app.hq.id
 
-  body = {
+# Shared by prod (below) and dev (dev.tf): same Entra registration,
+# same edge exemptions.
+locals {
+  easy_auth_body = {
     properties = {
       platform = {
         enabled = true
@@ -66,4 +65,12 @@ resource "azapi_resource" "hq_auth" {
       }
     }
   }
+}
+
+resource "azapi_resource" "hq_auth" {
+  type      = "Microsoft.App/containerApps/authConfigs@2024-03-01"
+  name      = "current"
+  parent_id = azurerm_container_app.hq.id
+
+  body = local.easy_auth_body
 }

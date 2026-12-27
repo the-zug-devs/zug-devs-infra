@@ -23,33 +23,44 @@ resource "azurerm_container_app" "hq" {
   revision_mode                = "Single"
   tags                         = local.common_tags
 
+  # User-assigned (not system-assigned) so the identity and its
+  # Key Vault Secrets User role assignment exist before the app's
+  # first revision resolves secret references. See keyvault.tf.
   identity {
-    type = "SystemAssigned"
+    type         = "UserAssigned"
+    identity_ids = [azurerm_user_assigned_identity.hq.id]
   }
 
-  # Secrets are only declared once real values exist — an empty secret
-  # value is rejected by Azure, and the app is designed to run
-  # fail-closed without them (writes 503 until ZUG_API_KEY is set).
+  # Secrets are Key Vault references (keyvault.tf), never plain
+  # values. Versionless URIs: rotating a secret in the vault is
+  # picked up by ACA within ~30 minutes with an automatic revision
+  # restart. Optional secrets are only declared once real values
+  # exist — the app runs fail-closed without them (DB endpoints 503
+  # until LAKEBASE_DATABASE_URL is set, agent writes 503 until
+  # ZUG_DEVS_AGENT_API_KEY is set).
   dynamic "secret" {
-    for_each = nonsensitive(var.database_url != "") ? toset(["set"]) : toset([])
+    for_each = nonsensitive(var.lakebase_database_url != "") ? toset(["set"]) : toset([])
     content {
-      name  = "database-url"
-      value = var.database_url
+      name                = "lakebase-database-url"
+      key_vault_secret_id = azurerm_key_vault_secret.lakebase_database_url[0].versionless_id
+      identity            = azurerm_user_assigned_identity.hq.id
     }
   }
 
   # Referenced by the Easy Auth config (auth.tf) as
   # clientSecretSettingName. Variable is required/non-empty.
   secret {
-    name  = "entra-client-secret"
-    value = var.entra_client_secret
+    name                = "entra-client-secret"
+    key_vault_secret_id = azurerm_key_vault_secret.entra_client_secret.versionless_id
+    identity            = azurerm_user_assigned_identity.hq.id
   }
 
   dynamic "secret" {
-    for_each = nonsensitive(var.zug_api_key != "") ? toset(["set"]) : toset([])
+    for_each = nonsensitive(var.zug_devs_agent_api_key != "") ? toset(["set"]) : toset([])
     content {
-      name  = "zug-api-key"
-      value = var.zug_api_key
+      name                = "zug-devs-agent-api-key"
+      key_vault_secret_id = azurerm_key_vault_secret.zug_devs_agent_api_key[0].versionless_id
+      identity            = azurerm_user_assigned_identity.hq.id
     }
   }
 
@@ -72,23 +83,28 @@ resource "azurerm_container_app" "hq" {
       }
 
       env {
+        name  = "ZUG_DEVS_ENVIRONMENT"
+        value = "prod"
+      }
+
+      env {
         name  = "ZUG_TRUST_EASY_AUTH_HEADERS"
         value = "true"
       }
 
       dynamic "env" {
-        for_each = nonsensitive(var.database_url != "") ? toset(["set"]) : toset([])
+        for_each = nonsensitive(var.lakebase_database_url != "") ? toset(["set"]) : toset([])
         content {
-          name        = "DATABASE_URL"
-          secret_name = "database-url"
+          name        = "LAKEBASE_DATABASE_URL"
+          secret_name = "lakebase-database-url"
         }
       }
 
       dynamic "env" {
-        for_each = nonsensitive(var.zug_api_key != "") ? toset(["set"]) : toset([])
+        for_each = nonsensitive(var.zug_devs_agent_api_key != "") ? toset(["set"]) : toset([])
         content {
-          name        = "ZUG_API_KEY"
-          secret_name = "zug-api-key"
+          name        = "ZUG_DEVS_AGENT_API_KEY"
+          secret_name = "zug-devs-agent-api-key"
         }
       }
 
@@ -123,4 +139,10 @@ resource "azurerm_container_app" "hq" {
   lifecycle {
     ignore_changes = [template[0].container[0].image]
   }
+
+  # The app identity must already hold Key Vault Secrets User when
+  # the first revision resolves secret references. (RBAC propagation
+  # can still lag a few minutes on first apply; a failed first
+  # revision that succeeds on retry is that, not a config error.)
+  depends_on = [azurerm_role_assignment.key_vault_secrets_user_app]
 }

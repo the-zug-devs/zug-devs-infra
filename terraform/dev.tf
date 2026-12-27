@@ -1,0 +1,200 @@
+# Dev environment (owner-approved 2026-12-26): a show-off/portfolio
+# twin of prod — same image, same ACA environment, same floor size,
+# scale-to-zero — backed by a Lakebase dev branch seeded with the
+# generic sample persona ONLY.
+#
+# ⚠ DATA RULE: a Lakebase branch is copy-on-write from its parent at
+# creation time. If the dev branch were created after prod is seeded
+# with real definitions/data, dev would contain a copy of prod.
+# Ordering is therefore part of the design (launch checklist):
+#   1. Phase-2 apply creates prod branch + dev branch while prod is
+#      still EMPTY (schema only, zero seed rows).
+#   2. Seed dev with generic sample data; seed prod privately.
+# If dev is ever recreated after prod has real data, it must be
+# reset and re-seeded with sample data before anyone is shown it —
+# never demo against a fresh branch of a seeded prod.
+#
+# Isolation, honestly stated: one Key Vault serves both
+# environments. Key Vault RBAC is vault-scoped — there is no
+# per-secret RBAC — so each app identity (Secrets User on the
+# vault) can technically read the other environment's secrets.
+# Separation is by distinct secrets (dev-*), distinct identities,
+# and distinct agent keys, not by vault boundary. True isolation
+# would need two vaults; for a single-owner portfolio setup the
+# one-vault limitation is accepted and documented here. The app
+# code only ever reads its own env vars either way.
+#
+# Cost: dev app scales to zero inside the same ACA free grant;
+# dev Lakebase endpoint is pinned 0.5 CU / 60s suspend like prod
+# (lakebase.tf). Budget + Log Analytics cap cover both apps.
+#
+# Easy Auth: same Entra app registration as prod; the dev app's
+# redirect URI (https://<dev-fqdn>/.auth/login/aad/callback) must
+# be added to the registration after first deploy (checklist).
+
+resource "azurerm_user_assigned_identity" "dev" {
+  count = var.enable_dev ? 1 : 0
+
+  name                = "id-zug-devs-hq-dev"
+  location            = local.location
+  resource_group_name = local.resource_group_name
+  tags                = merge(local.common_tags, { environment = "dev" })
+}
+
+resource "azurerm_role_assignment" "key_vault_secrets_user_dev" {
+  count = var.enable_dev ? 1 : 0
+
+  scope                = azurerm_key_vault.platform.id
+  role_definition_name = "Key Vault Secrets User"
+  principal_id         = azurerm_user_assigned_identity.dev[0].principal_id
+}
+
+resource "azurerm_key_vault_secret" "dev_lakebase_database_url" {
+  count = var.enable_dev && nonsensitive(var.dev_lakebase_database_url != "") ? 1 : 0
+
+  name         = "dev-lakebase-database-url"
+  value        = var.dev_lakebase_database_url
+  key_vault_id = azurerm_key_vault.platform.id
+  content_type = "Dev Lakebase branch connection string (LAKEBASE_DATABASE_URL)"
+  tags         = merge(local.common_tags, { environment = "dev" })
+
+  depends_on = [azurerm_role_assignment.key_vault_secrets_officer_deployer]
+}
+
+resource "azurerm_key_vault_secret" "dev_zug_devs_agent_api_key" {
+  count = var.enable_dev && nonsensitive(var.dev_zug_devs_agent_api_key != "") ? 1 : 0
+
+  name         = "dev-zug-devs-agent-api-key"
+  value        = var.dev_zug_devs_agent_api_key
+  key_vault_id = azurerm_key_vault.platform.id
+  content_type = "Dev agent client API key (ZUG_DEVS_AGENT_API_KEY)"
+  tags         = merge(local.common_tags, { environment = "dev" })
+
+  depends_on = [azurerm_role_assignment.key_vault_secrets_officer_deployer]
+}
+
+resource "azurerm_container_app" "dev" {
+  count = var.enable_dev ? 1 : 0
+
+  name                         = var.dev_app_name
+  container_app_environment_id = azurerm_container_app_environment.platform.id
+  resource_group_name          = local.resource_group_name
+  revision_mode                = "Single"
+  tags                         = merge(local.common_tags, { environment = "dev" })
+
+  # Own user-assigned identity (see keyvault.tf for why not
+  # system-assigned: role assignment must precede first revision).
+  identity {
+    type         = "UserAssigned"
+    identity_ids = [azurerm_user_assigned_identity.dev[0].id]
+  }
+
+  # Same secret-reference pattern as prod; env var names identical
+  # in both apps so the image is environment-agnostic.
+  dynamic "secret" {
+    for_each = nonsensitive(var.dev_lakebase_database_url != "") ? toset(["set"]) : toset([])
+    content {
+      name                = "lakebase-database-url"
+      key_vault_secret_id = azurerm_key_vault_secret.dev_lakebase_database_url[0].versionless_id
+      identity            = azurerm_user_assigned_identity.dev[0].id
+    }
+  }
+
+  secret {
+    name                = "entra-client-secret"
+    key_vault_secret_id = azurerm_key_vault_secret.entra_client_secret.versionless_id
+    identity            = azurerm_user_assigned_identity.dev[0].id
+  }
+
+  dynamic "secret" {
+    for_each = nonsensitive(var.dev_zug_devs_agent_api_key != "") ? toset(["set"]) : toset([])
+    content {
+      name                = "zug-devs-agent-api-key"
+      key_vault_secret_id = azurerm_key_vault_secret.dev_zug_devs_agent_api_key[0].versionless_id
+      identity            = azurerm_user_assigned_identity.dev[0].id
+    }
+  }
+
+  template {
+    min_replicas = 0 # scale to zero; dev costs ~nothing idle
+    max_replicas = 1
+
+    container {
+      name   = "zug-devs-hq"
+      image  = var.dev_container_image
+      cpu    = var.container_cpu
+      memory = var.container_memory
+
+      env {
+        name  = "ZUG_ENV"
+        value = "production"
+      }
+
+      env {
+        name  = "ZUG_DEVS_ENVIRONMENT"
+        value = "dev"
+      }
+
+      env {
+        name  = "ZUG_TRUST_EASY_AUTH_HEADERS"
+        value = "true"
+      }
+
+      dynamic "env" {
+        for_each = nonsensitive(var.dev_lakebase_database_url != "") ? toset(["set"]) : toset([])
+        content {
+          name        = "LAKEBASE_DATABASE_URL"
+          secret_name = "lakebase-database-url"
+        }
+      }
+
+      dynamic "env" {
+        for_each = nonsensitive(var.dev_zug_devs_agent_api_key != "") ? toset(["set"]) : toset([])
+        content {
+          name        = "ZUG_DEVS_AGENT_API_KEY"
+          secret_name = "zug-devs-agent-api-key"
+        }
+      }
+
+      liveness_probe {
+        transport = "HTTP"
+        port      = 8000
+        path      = "/api/health"
+      }
+
+      readiness_probe {
+        transport = "HTTP"
+        port      = 8000
+        path      = "/api/health"
+      }
+    }
+  }
+
+  ingress {
+    external_enabled = true
+    target_port      = 8000
+    transport        = "auto"
+
+    traffic_weight {
+      latest_revision = true
+      percentage      = 100
+    }
+  }
+
+  lifecycle {
+    ignore_changes = [template[0].container[0].image]
+  }
+
+  depends_on = [azurerm_role_assignment.key_vault_secrets_user_dev]
+}
+
+# Easy Auth for dev: same Entra registration, same exemptions.
+# Remember the dev redirect URI on the registration (checklist).
+resource "azapi_resource" "dev_auth" {
+  count = var.enable_dev ? 1 : 0
+
+  type      = "Microsoft.App/containerApps/authConfigs@2024-03-01"
+  name      = "current"
+  parent_id = azurerm_container_app.dev[0].id
+  body      = local.easy_auth_body
+}

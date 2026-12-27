@@ -9,7 +9,7 @@
 #
 # The Lakebase project/branch/endpoint are in lakebase.tf (phase-2,
 # enable_lakebase), pinned to minimum scale-to-zero. Its connection
-# string then feeds var.database_url for the Container App secret.
+# string then feeds var.lakebase_database_url for the Container App secret.
 
 resource "azurerm_databricks_workspace" "platform" {
   name                        = var.databricks_workspace_name

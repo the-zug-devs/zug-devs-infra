@@ -74,3 +74,37 @@ resource "databricks_postgres_endpoint" "primary" {
 
   replace_existing = true
 }
+
+# Dev branch: copy-on-write from production AT CREATION TIME.
+# Created in the same phase-2 apply as production, while prod is
+# still empty (schema only) — then seeded with generic sample data.
+# NEVER recreate/reset this branch from a seeded prod and demo it
+# without re-seeding sample data first: a fresh branch of a seeded
+# prod contains real data. See dev.tf header + launch checklist.
+resource "databricks_postgres_branch" "dev" {
+  count = var.enable_lakebase && var.enable_dev ? 1 : 0
+
+  branch_id = "dev"
+  parent    = databricks_postgres_project.platform[0].name
+
+  spec = {
+    source_branch = databricks_postgres_branch.production[0].name
+    no_expiry     = true
+    is_protected  = false
+  }
+}
+
+resource "databricks_postgres_endpoint" "dev" {
+  count = var.enable_lakebase && var.enable_dev ? 1 : 0
+
+  endpoint_id = "primary"
+  parent      = databricks_postgres_branch.dev[0].name
+
+  spec = {
+    endpoint_type            = "ENDPOINT_TYPE_READ_WRITE"
+    autoscaling_limit_min_cu = var.lakebase_min_cu
+    autoscaling_limit_max_cu = var.lakebase_max_cu
+    suspend_timeout_duration = var.lakebase_suspend_timeout
+    # Single compute, no HA: suspension stays available.
+  }
+}

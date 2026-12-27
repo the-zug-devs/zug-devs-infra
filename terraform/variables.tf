@@ -40,15 +40,15 @@ variable "container_memory" {
   default     = "0.5Gi"
 }
 
-variable "database_url" {
-  description = "Lakebase Postgres connection string, stored as a Container Apps secret. Empty until Lakebase exists; the app runs without a database (DB endpoints 503) until set. Supply via TF_VAR_database_url from a secret store, never commit."
+variable "lakebase_database_url" {
+  description = "Lakebase Postgres connection string (app env LAKEBASE_DATABASE_URL), stored in Key Vault and referenced by the Container App. Empty until Lakebase exists; the app runs without a database (DB endpoints 503) until set. Supply via TF_VAR_lakebase_database_url from a secret store, never commit."
   type        = string
   default     = ""
   sensitive   = true
 }
 
-variable "zug_api_key" {
-  description = "API key required on all POST endpoints, stored as a Container Apps secret. Empty means writes fail closed (503). Supply via TF_VAR_zug_api_key from a secret store, never commit."
+variable "zug_devs_agent_api_key" {
+  description = "Agent client API key (app env ZUG_DEVS_AGENT_API_KEY): credential for the owner's AI agent, distinct from Entra human auth, sent as the X-API-Key header. Stored in Key Vault and referenced by the Container App. Empty means agent writes fail closed (503). Supply via TF_VAR_zug_devs_agent_api_key from a secret store, never commit."
   type        = string
   default     = ""
   sensitive   = true
@@ -93,7 +93,7 @@ variable "entra_client_id" {
 }
 
 variable "entra_client_secret" {
-  description = "Client secret for the Entra Easy Auth app registration, stored as a Container Apps secret and referenced by the auth config. Required, no default. Supply via TF_VAR_entra_client_secret from a secret store, never commit."
+  description = "Client secret for the Entra Easy Auth app registration, stored in Key Vault; the Container App secret referencing it is named in the auth config. Required, no default. Supply via TF_VAR_entra_client_secret from a secret store, never commit."
   type        = string
   sensitive   = true
 
@@ -190,4 +190,47 @@ variable "budget_start_date" {
     condition     = var.budget_start_date == "" || can(regex("^[0-9]{4}-[0-9]{2}-01T00:00:00Z$", var.budget_start_date))
     error_message = "budget_start_date must be empty or a first-of-month RFC3339 timestamp like \"2027-01-01T00:00:00Z\"."
   }
+}
+
+variable "key_vault_name" {
+  description = "Key Vault name. Must be globally unique across Azure (3-24 chars, alphanumeric + hyphens); if kv-zug-devs is taken, override via TF_VAR_key_vault_name."
+  type        = string
+  default     = "kv-zug-devs"
+
+  validation {
+    condition     = can(regex("^[a-zA-Z][a-zA-Z0-9-]{2,23}$", var.key_vault_name))
+    error_message = "key_vault_name must be 3-24 chars, start with a letter, alphanumeric + hyphens."
+  }
+}
+
+variable "enable_dev" {
+  description = "Create the dev environment: second Container App in the same ACA environment (scale-to-zero, floor size), its own identity, per-env Key Vault secrets, and (with enable_lakebase) a Lakebase dev branch + endpoint. Portfolio/show-off environment seeded with generic sample data only — never a copy of prod data. Default true; set false to run prod-only."
+  type        = bool
+  default     = true
+}
+
+variable "dev_app_name" {
+  description = "Name of the dev Container App."
+  type        = string
+  default     = "zug-devs-hq-dev"
+}
+
+variable "dev_container_image" {
+  description = "Container image for the dev app. Same GHCR package as prod; point at a dev/PR tag to preview, default tracks latest like prod."
+  type        = string
+  default     = "ghcr.io/the-zug-devs/zug-devs-hq:latest"
+}
+
+variable "dev_lakebase_database_url" {
+  description = "Dev Lakebase branch connection string (dev app env LAKEBASE_DATABASE_URL), stored in Key Vault as dev-lakebase-database-url. Empty until the dev branch exists; dev app fails closed without it. Supply via TF_VAR_dev_lakebase_database_url, never commit."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "dev_zug_devs_agent_api_key" {
+  description = "Dev agent client API key (dev app env ZUG_DEVS_AGENT_API_KEY), stored in Key Vault as dev-zug-devs-agent-api-key. Distinct from the prod key so dev access never implies prod access. Empty means dev agent writes fail closed (503). Supply via TF_VAR_dev_zug_devs_agent_api_key, never commit."
+  type        = string
+  default     = ""
+  sensitive   = true
 }

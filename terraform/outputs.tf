@@ -32,3 +32,33 @@ output "lakebase_endpoint_name" {
   description = "Lakebase primary endpoint resource path; connection host/credentials come from the workspace UI or API, never from Terraform outputs."
   value       = var.enable_lakebase ? databricks_postgres_endpoint.primary[0].name : ""
 }
+
+output "key_vault_name" {
+  description = "Key Vault holding platform secrets (LAKEBASE_DATABASE_URL, ZUG_DEVS_AGENT_API_KEY, Entra client secret)."
+  value       = azurerm_key_vault.platform.name
+}
+
+output "key_vault_uri" {
+  description = "Key Vault URI for portal/CLI secret management and rotation."
+  value       = azurerm_key_vault.platform.vault_uri
+}
+
+output "app_identity_principal_id" {
+  description = "Principal ID of the Container App's user-assigned identity (Key Vault Secrets User)."
+  value       = azurerm_user_assigned_identity.hq.principal_id
+}
+
+output "dev_container_app_url" {
+  description = "Public URL of the dev Container App (empty when enable_dev=false). Add its /.auth/login/aad/callback to the Entra registration redirect URIs."
+  value       = var.enable_dev ? "https://${azurerm_container_app.dev[0].ingress[0].fqdn}" : ""
+}
+
+output "lakebase_dev_branch_name" {
+  description = "Lakebase dev branch resource path (empty until enable_lakebase + enable_dev). Seed generic sample data only."
+  value       = var.enable_lakebase && var.enable_dev ? databricks_postgres_branch.dev[0].name : ""
+}
+
+output "lakebase_dev_endpoint_name" {
+  description = "Lakebase dev endpoint resource path; connection host/credentials come from the workspace UI or API, never from Terraform outputs."
+  value       = var.enable_lakebase && var.enable_dev ? databricks_postgres_endpoint.dev[0].name : ""
+}
