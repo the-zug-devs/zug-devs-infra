@@ -33,14 +33,24 @@ output "lakebase_endpoint_name" {
   value       = var.enable_lakebase ? databricks_postgres_endpoint.primary[0].name : ""
 }
 
-output "key_vault_name" {
-  description = "Key Vault holding platform secrets (*-prd / *-dev per environment, plus shared entra-client-secret)."
-  value       = azurerm_key_vault.platform.name
+output "key_vault_name_prd" {
+  description = "Prod Key Vault (kv-zug-devs-prd): *-prd secrets plus the prd copy of entra-client-secret. Prod identity reads this vault only."
+  value       = azurerm_key_vault.prd.name
 }
 
-output "key_vault_uri" {
-  description = "Key Vault URI for portal/CLI secret management and rotation."
-  value       = azurerm_key_vault.platform.vault_uri
+output "key_vault_uri_prd" {
+  description = "Prod Key Vault URI for portal/CLI secret management and rotation."
+  value       = azurerm_key_vault.prd.vault_uri
+}
+
+output "key_vault_name_dev" {
+  description = "Dev Key Vault (kv-zug-devs-dev; empty when enable_dev=false): *-dev secrets plus the dev copy of entra-client-secret. Dev identity reads this vault only."
+  value       = var.enable_dev ? azurerm_key_vault.dev[0].name : ""
+}
+
+output "key_vault_uri_dev" {
+  description = "Dev Key Vault URI for portal/CLI secret management and rotation (empty when enable_dev=false)."
+  value       = var.enable_dev ? azurerm_key_vault.dev[0].vault_uri : ""
 }
 
 output "app_identity_principal_id" {

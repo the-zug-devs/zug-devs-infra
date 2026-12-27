@@ -1,5 +1,9 @@
-# Azure Key Vault: the platform's secret store (owner's call,
-# 2026-12-26). Standard tier — secrets operations are $0.03 per
+# Azure Key Vault: the platform's secret stores (owner's call,
+# 2026-12-26). ONE VAULT PER ENVIRONMENT — kv-zug-devs-prd and
+# kv-zug-devs-dev (dev vault in dev.tf) — because Key Vault RBAC
+# is vault-scoped with no per-secret RBAC: separate vaults make
+# RBAC a real isolation boundary, so the dev app identity cannot
+# read prod secrets at all (and vice versa). Standard tier — secrets operations are $0.03 per
 # 10,000 with no base fee, so at this volume the vault is
 # effectively free. Premium buys HSM-backed keys only; nothing here
 # needs them.
@@ -14,8 +18,10 @@
 #   - the deployer identity (whoever/whatever runs Terraform — the
 #     GitHub OIDC app in CI, the owner locally) gets
 #     "Key Vault Secrets Officer" so Terraform can write secrets;
-#   - the app's managed identity gets "Key Vault Secrets User"
-#     (read-only) — the app can never modify its own credentials.
+#   - each app's managed identity gets "Key Vault Secrets User"
+#     (read-only) on ITS OWN environment's vault only — the app
+#     can never modify its own credentials, nor read the other
+#     environment's.
 #
 # Why user-assigned identity instead of system-assigned: a
 # system-assigned identity only exists after the app is created, so
@@ -48,8 +54,8 @@ resource "azurerm_user_assigned_identity" "hq" {
   tags                = merge(local.common_tags, { environment = "prd" })
 }
 
-resource "azurerm_key_vault" "platform" {
-  name                       = var.key_vault_name
+resource "azurerm_key_vault" "prd" {
+  name                       = var.key_vault_name_prd
   location                   = local.location
   resource_group_name        = local.resource_group_name
   tenant_id                  = data.azurerm_client_config.current.tenant_id
@@ -66,20 +72,20 @@ resource "azurerm_key_vault" "platform" {
     bypass         = "AzureServices"
   }
 
-  tags = local.common_tags
+  tags = merge(local.common_tags, { environment = "prd" })
 }
 
 # Deployer writes secrets (Terraform). In CI this is the GitHub OIDC
 # app registration; locally it is the owner's az login identity.
 resource "azurerm_role_assignment" "key_vault_secrets_officer_deployer" {
-  scope                = azurerm_key_vault.platform.id
+  scope                = azurerm_key_vault.prd.id
   role_definition_name = "Key Vault Secrets Officer"
   principal_id         = data.azurerm_client_config.current.object_id
 }
 
 # App reads secrets, nothing more.
 resource "azurerm_role_assignment" "key_vault_secrets_user_app" {
-  scope                = azurerm_key_vault.platform.id
+  scope                = azurerm_key_vault.prd.id
   role_definition_name = "Key Vault Secrets User"
   principal_id         = azurerm_user_assigned_identity.hq.principal_id
 }
@@ -99,7 +105,7 @@ resource "azurerm_key_vault_secret" "lakebase_database_url" {
 
   name         = "lakebase-database-url-prd"
   value        = var.lakebase_database_url
-  key_vault_id = azurerm_key_vault.platform.id
+  key_vault_id = azurerm_key_vault.prd.id
   content_type = "Prod (prd) Lakebase Postgres connection string (LAKEBASE_DATABASE_URL)"
   tags         = merge(local.common_tags, { environment = "prd" })
 
@@ -111,24 +117,26 @@ resource "azurerm_key_vault_secret" "zug_devs_agent_api_key" {
 
   name         = "zug-devs-agent-api-key-prd"
   value        = var.zug_devs_agent_api_key
-  key_vault_id = azurerm_key_vault.platform.id
+  key_vault_id = azurerm_key_vault.prd.id
   content_type = "Prod (prd) agent client API key (ZUG_DEVS_AGENT_API_KEY)"
   tags         = merge(local.common_tags, { environment = "prd" })
 
   depends_on = [azurerm_role_assignment.key_vault_secrets_officer_deployer]
 }
 
-# Easy Auth client secret also lives in the vault; shared by prd
-# and dev (one Entra registration), so it carries no env suffix. the auth config
-# references the ACA secret by name (auth.tf), and that ACA secret
-# is a Key Vault reference like the others. Required variable, so
-# no count gate.
+# Easy Auth client secret: one Entra registration serves both
+# apps, so the same value is stored in BOTH vaults (this prd copy
+# + entra_client_secret_dev in dev.tf) — each app reads only its
+# own vault. No env suffix on the secret name; the vault provides
+# the environment. Auth config references the ACA secret by name
+# (auth.tf); that ACA secret is a Key Vault reference like the
+# others. Required variable, so no count gate.
 resource "azurerm_key_vault_secret" "entra_client_secret" {
   name         = "entra-client-secret"
   value        = var.entra_client_secret
-  key_vault_id = azurerm_key_vault.platform.id
-  content_type = "Entra Easy Auth client secret (shared prd/dev registration)"
-  tags         = local.common_tags
+  key_vault_id = azurerm_key_vault.prd.id
+  content_type = "Entra Easy Auth client secret (shared prd/dev registration; prd vault copy)"
+  tags         = merge(local.common_tags, { environment = "prd" })
 
   depends_on = [azurerm_role_assignment.key_vault_secrets_officer_deployer]
 }

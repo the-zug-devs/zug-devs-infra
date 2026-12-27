@@ -192,19 +192,30 @@ variable "budget_start_date" {
   }
 }
 
-variable "key_vault_name" {
-  description = "Key Vault name. Must be globally unique across Azure (3-24 chars, alphanumeric + hyphens); if kv-zug-devs is taken, override via TF_VAR_key_vault_name."
+variable "key_vault_name_prd" {
+  description = "Prod Key Vault name (kv-zug-devs-prd). One vault per environment so RBAC is a real isolation boundary. Must be globally unique across Azure (3-24 chars, alphanumeric + hyphens); if taken, override via TF_VAR_key_vault_name_prd."
   type        = string
-  default     = "kv-zug-devs"
+  default     = "kv-zug-devs-prd"
 
   validation {
-    condition     = can(regex("^[a-zA-Z][a-zA-Z0-9-]{2,23}$", var.key_vault_name))
-    error_message = "key_vault_name must be 3-24 chars, start with a letter, alphanumeric + hyphens."
+    condition     = can(regex("^[a-zA-Z][a-zA-Z0-9-]{2,23}$", var.key_vault_name_prd))
+    error_message = "key_vault_name_prd must be 3-24 chars, start with a letter, alphanumeric + hyphens."
+  }
+}
+
+variable "key_vault_name_dev" {
+  description = "Dev Key Vault name (kv-zug-devs-dev). One vault per environment so RBAC is a real isolation boundary. Must be globally unique across Azure (3-24 chars, alphanumeric + hyphens); if taken, override via TF_VAR_key_vault_name_dev."
+  type        = string
+  default     = "kv-zug-devs-dev"
+
+  validation {
+    condition     = can(regex("^[a-zA-Z][a-zA-Z0-9-]{2,23}$", var.key_vault_name_dev))
+    error_message = "key_vault_name_dev must be 3-24 chars, start with a letter, alphanumeric + hyphens."
   }
 }
 
 variable "enable_dev" {
-  description = "Create the dev environment: second Container App in the same ACA environment (scale-to-zero, floor size), its own identity, per-env Key Vault secrets, and (with enable_lakebase) a Lakebase dev branch + endpoint. Private staging: dev branch is a copy of prod (real data, Entra-gated, never demo/screenshot material), reset from parent to refresh. Default true; set false to run prod-only."
+  description = "Create the dev environment: second Container App in the same ACA environment (scale-to-zero, floor size), its own identity, its own Key Vault (kv-zug-devs-dev) and secrets, and (with enable_lakebase) a Lakebase dev branch + endpoint. Private staging: dev branch is a copy of prod (real data, Entra-gated, never demo/screenshot material), reset from parent to refresh. Default true; set false to run prod-only."
   type        = bool
   default     = true
 }
@@ -222,14 +233,14 @@ variable "dev_container_image" {
 }
 
 variable "dev_lakebase_database_url" {
-  description = "Dev Lakebase branch connection string (dev app env LAKEBASE_DATABASE_URL), stored in Key Vault as lakebase-database-url-dev. Empty until the dev branch exists; dev app fails closed without it. Supply via TF_VAR_dev_lakebase_database_url, never commit."
+  description = "Dev Lakebase branch connection string (dev app env LAKEBASE_DATABASE_URL), stored in the dev Key Vault (kv-zug-devs-dev) as lakebase-database-url-dev. Empty until the dev branch exists; dev app fails closed without it. Supply via TF_VAR_dev_lakebase_database_url, never commit."
   type        = string
   default     = ""
   sensitive   = true
 }
 
 variable "dev_zug_devs_agent_api_key" {
-  description = "Dev agent client API key (dev app env ZUG_DEVS_AGENT_API_KEY), stored in Key Vault as zug-devs-agent-api-key-dev. Distinct from the prod key so dev access never implies prod access. Empty means dev agent writes fail closed (503). Supply via TF_VAR_dev_zug_devs_agent_api_key, never commit."
+  description = "Dev agent client API key (dev app env ZUG_DEVS_AGENT_API_KEY), stored in the dev Key Vault (kv-zug-devs-dev) as zug-devs-agent-api-key-dev. Distinct from the prod key so dev access never implies prod access. Empty means dev agent writes fail closed (503). Supply via TF_VAR_dev_zug_devs_agent_api_key, never commit."
   type        = string
   default     = ""
   sensitive   = true

@@ -21,15 +21,13 @@
 # changes endpoint/connection details and drifts Terraform state —
 # UI reset is the supported path.
 #
-# Isolation, honestly stated: one Key Vault serves both
-# environments. Key Vault RBAC is vault-scoped — there is no
-# per-secret RBAC — so each app identity (Secrets User on the
-# vault) can technically read the other environment's secrets.
-# Separation is by distinct secrets (*-prd / *-dev), distinct identities,
-# and distinct agent keys, not by vault boundary. True isolation
-# would need two vaults; for a single-owner portfolio setup the
-# one-vault limitation is accepted and documented here. The app
-# code only ever reads its own env vars either way.
+# Isolation: TWO Key Vaults — kv-zug-devs-prd (keyvault.tf) and
+# kv-zug-devs-dev (below). Key Vault RBAC is vault-scoped with no
+# per-secret RBAC, so separate vaults are what make RBAC a real
+# boundary: the dev identity holds Secrets User on the dev vault
+# only and cannot read prod secrets at all (and vice versa). The
+# shared Entra client secret (one registration, both apps) is
+# therefore stored as a copy in each vault.
 #
 # Cost: dev app scales to zero inside the same ACA free grant;
 # dev Lakebase endpoint is pinned 0.5 CU / 60s suspend like prod
@@ -48,10 +46,46 @@ resource "azurerm_user_assigned_identity" "dev" {
   tags                = merge(local.common_tags, { environment = "dev" })
 }
 
+# Dev vault: mirror of the prd vault settings (keyvault.tf) —
+# Standard, RBAC, soft delete 7d, purge protection off, public
+# network access + firewall Allow (ACA Consumption has no VNet
+# here; Entra + RBAC gate every operation).
+resource "azurerm_key_vault" "dev" {
+  count = var.enable_dev ? 1 : 0
+
+  name                       = var.key_vault_name_dev
+  location                   = local.location
+  resource_group_name        = local.resource_group_name
+  tenant_id                  = data.azurerm_client_config.current.tenant_id
+  sku_name                   = "standard"
+  rbac_authorization_enabled = true
+
+  soft_delete_retention_days = 7
+  purge_protection_enabled   = false
+
+  public_network_access_enabled = true
+
+  network_acls {
+    default_action = "Allow"
+    bypass         = "AzureServices"
+  }
+
+  tags = merge(local.common_tags, { environment = "dev" })
+}
+
+# Deployer writes dev secrets too (Secrets Officer on both vaults).
+resource "azurerm_role_assignment" "key_vault_secrets_officer_deployer_dev" {
+  count = var.enable_dev ? 1 : 0
+
+  scope                = azurerm_key_vault.dev[0].id
+  role_definition_name = "Key Vault Secrets Officer"
+  principal_id         = data.azurerm_client_config.current.object_id
+}
+
 resource "azurerm_role_assignment" "key_vault_secrets_user_dev" {
   count = var.enable_dev ? 1 : 0
 
-  scope                = azurerm_key_vault.platform.id
+  scope                = azurerm_key_vault.dev[0].id
   role_definition_name = "Key Vault Secrets User"
   principal_id         = azurerm_user_assigned_identity.dev[0].principal_id
 }
@@ -61,11 +95,11 @@ resource "azurerm_key_vault_secret" "dev_lakebase_database_url" {
 
   name         = "lakebase-database-url-dev"
   value        = var.dev_lakebase_database_url
-  key_vault_id = azurerm_key_vault.platform.id
+  key_vault_id = azurerm_key_vault.dev[0].id
   content_type = "Dev Lakebase branch connection string (LAKEBASE_DATABASE_URL)"
   tags         = merge(local.common_tags, { environment = "dev" })
 
-  depends_on = [azurerm_role_assignment.key_vault_secrets_officer_deployer]
+  depends_on = [azurerm_role_assignment.key_vault_secrets_officer_deployer_dev]
 }
 
 resource "azurerm_key_vault_secret" "dev_zug_devs_agent_api_key" {
@@ -73,11 +107,27 @@ resource "azurerm_key_vault_secret" "dev_zug_devs_agent_api_key" {
 
   name         = "zug-devs-agent-api-key-dev"
   value        = var.dev_zug_devs_agent_api_key
-  key_vault_id = azurerm_key_vault.platform.id
+  key_vault_id = azurerm_key_vault.dev[0].id
   content_type = "Dev agent client API key (ZUG_DEVS_AGENT_API_KEY)"
   tags         = merge(local.common_tags, { environment = "dev" })
 
-  depends_on = [azurerm_role_assignment.key_vault_secrets_officer_deployer]
+  depends_on = [azurerm_role_assignment.key_vault_secrets_officer_deployer_dev]
+}
+
+# Dev copy of the shared Entra client secret (same value/variable
+# as the prd copy in keyvault.tf) so the dev app reads only the
+# dev vault. Rotating the registration secret means updating the
+# variable once; apply writes both copies.
+resource "azurerm_key_vault_secret" "entra_client_secret_dev" {
+  count = var.enable_dev ? 1 : 0
+
+  name         = "entra-client-secret"
+  value        = var.entra_client_secret
+  key_vault_id = azurerm_key_vault.dev[0].id
+  content_type = "Entra Easy Auth client secret (shared prd/dev registration; dev vault copy)"
+  tags         = merge(local.common_tags, { environment = "dev" })
+
+  depends_on = [azurerm_role_assignment.key_vault_secrets_officer_deployer_dev]
 }
 
 resource "azurerm_container_app" "dev" {
@@ -109,7 +159,7 @@ resource "azurerm_container_app" "dev" {
 
   secret {
     name                = "entra-client-secret"
-    key_vault_secret_id = azurerm_key_vault_secret.entra_client_secret.versionless_id
+    key_vault_secret_id = azurerm_key_vault_secret.entra_client_secret_dev[0].versionless_id
     identity            = azurerm_user_assigned_identity.dev[0].id
   }
 

@@ -170,14 +170,20 @@ via the `azurerm` backend (`terraform/backend.tf`):
   storage.
 - The Container App's live image tag is owned by CI
   (`az containerapp update`); Terraform ignores image drift.
-- Secrets live in **Azure Key Vault** (`keyvault.tf`, Standard tier,
-  RBAC authorization): per-environment secrets carry a `-prd` /
+- Secrets live in **Azure Key Vault — one vault per environment**
+  (`kv-zug-devs-prd` in `keyvault.tf`, `kv-zug-devs-dev` in
+  `dev.tf`; Standard tier, RBAC authorization). Key Vault RBAC is
+  vault-scoped with no per-secret RBAC, so separate vaults make
+  RBAC a real isolation boundary: each app identity holds Secrets
+  User on its own vault only and cannot read the other
+  environment's secrets. Per-environment secrets carry a `-prd` /
   `-dev` suffix — `lakebase-database-url-prd`,
   `zug-devs-agent-api-key-prd` (the agent client credential —
-  Muse, distinct from Entra human auth),
-  `lakebase-database-url-dev`, `zug-devs-agent-api-key-dev` —
-  plus shared `entra-client-secret` (one Entra registration for
-  both apps, so no suffix). Values
+  Muse, distinct from Entra human auth) in the prd vault,
+  `lakebase-database-url-dev`, `zug-devs-agent-api-key-dev` in
+  the dev vault — plus `entra-client-secret` stored as a copy in
+  **both** vaults (one Entra registration for both apps, so no
+  suffix; each app reads only its own vault). Values
   arrive via sensitive Terraform variables at apply time, never
   committed; optional secrets are created only once real values
   exist, and the app fails closed without them. The Container App
@@ -185,7 +191,7 @@ via the `azurerm` backend (`terraform/backend.tf`):
   user-assigned identity holding Key Vault Secrets User; the
   deployer holds Secrets Officer.
 - **Rotation:** update the variable and apply, or set a new secret
-  version in the vault directly (`az keyvault secret set`) — ACA
+  version in that environment's vault directly (`az keyvault secret set --vault-name kv-zug-devs-prd` / `kv-zug-devs-dev`) — ACA
   picks up versionless references within ~30 minutes and restarts
   consuming revisions. If you rotate in the vault only, also update
   the variable source, or the next Terraform apply reverts it.
@@ -196,22 +202,23 @@ via the `azurerm` backend (`terraform/backend.tf`):
 ## Environments
 
 Prod + dev (`enable_dev`, default true): second scale-to-zero
-Container App in the same environment, own identity, per-env Key
-Vault secrets (`*-dev`; prod is `*-prd`), Lakebase dev branch
-cloned from prod. Naming convention: per-environment resources
-end `-prd` / `-dev` (apps `zug-devs-hq-prd` / `zug-devs-hq-dev`,
-identities `id-zug-devs-hq-prd` / `id-zug-devs-hq-dev`); shared
-resources (resource group, ACA environment, Key Vault, Databricks
-workspace, Log Analytics, budget, Lakebase project) carry no
-suffix. Lakebase branch exception: rename is unsupported and the
+Container App in the same environment, own identity, own Key
+Vault (`kv-zug-devs-dev`; prod `kv-zug-devs-prd`), Lakebase dev
+branch cloned from prod. Naming convention: per-environment
+resources end `-prd` / `-dev` (apps `zug-devs-hq-prd` /
+`zug-devs-hq-dev`, identities `id-zug-devs-hq-prd` /
+`id-zug-devs-hq-dev`, vaults `kv-zug-devs-prd` /
+`kv-zug-devs-dev`); shared resources (resource group, ACA
+environment, Databricks workspace, Log Analytics, budget,
+Lakebase project) carry no suffix. Lakebase branch exception: rename is unsupported and the
 root branch is platform-named `production`; dev branch is `dev`.
 Dev is private staging with **real data** — Entra-gated, DEV-badged,
 never screenshot/share it. Refresh = Lakebase App → Branches → dev →
 "Reset from parent" (UI-only; connection details unchanged;
 `scripts/refresh-dev-branch.sh` checks state and prints steps).
-One vault serves both; Key Vault RBAC is vault-scoped, so isolation
-is distinct secrets/identities, not a vault boundary. See
-`terraform/dev.tf`.
+Two vaults (one per environment) make RBAC the isolation
+boundary — dev identity cannot read prod secrets. See
+`terraform/keyvault.tf` + `terraform/dev.tf`.
 
 ## Layout
 
@@ -222,8 +229,8 @@ terraform/
   variables.tf       region, image, secrets, workspace name
   resource_group.tf  bootstrap-owned RG (data source) + Log Analytics
   container_app.tf   ACA environment + zug-devs-hq-prd app (scale-to-zero)
-  keyvault.tf        Key Vault + RBAC + app identity + secrets
-  dev.tf             dev environment (app, identity, *-dev secrets, auth)
+  keyvault.tf        prd Key Vault (kv-zug-devs-prd) + RBAC + identity + secrets
+  dev.tf             dev environment (app, identity, kv-zug-devs-dev, auth)
   lakebase.tf        Lakebase project/branch/endpoint (min CU, 60s suspend)
   budget.tf          $10/mo budget alert guardrail
   auth.tf            ACA Easy Auth (Entra) via azapi; /api/wealth/* exempt
