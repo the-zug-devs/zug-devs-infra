@@ -100,7 +100,7 @@ For local runs instead:
 ## F. After first apply: real redirect URI
 
 1. Get the app URL: `terraform output container_app_url`
-   (looks like `https://zug-devs-hq.<suffix>.centralus.azurecontainerapps.io`).
+   (looks like `https://zug-devs-hq-prd.<suffix>.centralus.azurecontainerapps.io`).
 2. App registration → **Authentication** → under **Web** redirect
    URIs, replace the placeholder with
    `https://<that-hostname>/.auth/login/aad/callback` → **Save**.

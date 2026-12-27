@@ -42,10 +42,10 @@
 data "azurerm_client_config" "current" {}
 
 resource "azurerm_user_assigned_identity" "hq" {
-  name                = "id-zug-devs-hq"
+  name                = "id-zug-devs-hq-prd"
   location            = local.location
   resource_group_name = local.resource_group_name
-  tags                = local.common_tags
+  tags                = merge(local.common_tags, { environment = "prd" })
 }
 
 resource "azurerm_key_vault" "platform" {
@@ -97,11 +97,11 @@ resource "azurerm_role_assignment" "key_vault_secrets_user_app" {
 resource "azurerm_key_vault_secret" "lakebase_database_url" {
   count = nonsensitive(var.lakebase_database_url != "") ? 1 : 0
 
-  name         = "lakebase-database-url"
+  name         = "lakebase-database-url-prd"
   value        = var.lakebase_database_url
   key_vault_id = azurerm_key_vault.platform.id
-  content_type = "Lakebase Postgres connection string (LAKEBASE_DATABASE_URL)"
-  tags         = local.common_tags
+  content_type = "Prod (prd) Lakebase Postgres connection string (LAKEBASE_DATABASE_URL)"
+  tags         = merge(local.common_tags, { environment = "prd" })
 
   depends_on = [azurerm_role_assignment.key_vault_secrets_officer_deployer]
 }
@@ -109,16 +109,17 @@ resource "azurerm_key_vault_secret" "lakebase_database_url" {
 resource "azurerm_key_vault_secret" "zug_devs_agent_api_key" {
   count = nonsensitive(var.zug_devs_agent_api_key != "") ? 1 : 0
 
-  name         = "zug-devs-agent-api-key"
+  name         = "zug-devs-agent-api-key-prd"
   value        = var.zug_devs_agent_api_key
   key_vault_id = azurerm_key_vault.platform.id
-  content_type = "Agent client API key (ZUG_DEVS_AGENT_API_KEY)"
-  tags         = local.common_tags
+  content_type = "Prod (prd) agent client API key (ZUG_DEVS_AGENT_API_KEY)"
+  tags         = merge(local.common_tags, { environment = "prd" })
 
   depends_on = [azurerm_role_assignment.key_vault_secrets_officer_deployer]
 }
 
-# Easy Auth client secret also lives in the vault; the auth config
+# Easy Auth client secret also lives in the vault; shared by prd
+# and dev (one Entra registration), so it carries no env suffix. the auth config
 # references the ACA secret by name (auth.tf), and that ACA secret
 # is a Key Vault reference like the others. Required variable, so
 # no count gate.
@@ -126,7 +127,7 @@ resource "azurerm_key_vault_secret" "entra_client_secret" {
   name         = "entra-client-secret"
   value        = var.entra_client_secret
   key_vault_id = azurerm_key_vault.platform.id
-  content_type = "Entra Easy Auth client secret"
+  content_type = "Entra Easy Auth client secret (shared prd/dev registration)"
   tags         = local.common_tags
 
   depends_on = [azurerm_role_assignment.key_vault_secrets_officer_deployer]

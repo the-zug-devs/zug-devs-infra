@@ -1,4 +1,6 @@
-# Azure Container Apps: hosts the zug-devs-hq container.
+# Azure Container Apps: hosts the prod (prd) zug-devs-hq container.
+# Naming: per-environment resources end -prd / -dev; shared
+# resources (environment, vault, workspace) carry no suffix.
 #
 # Why ACA (decided 2026-12-25, see zug-devs-hq docs/architecture.md):
 # true scale-to-zero on the Consumption plan — min replicas 0, no
@@ -21,7 +23,7 @@ resource "azurerm_container_app" "hq" {
   container_app_environment_id = azurerm_container_app_environment.platform.id
   resource_group_name          = local.resource_group_name
   revision_mode                = "Single"
-  tags                         = local.common_tags
+  tags                         = merge(local.common_tags, { environment = "prd" })
 
   # User-assigned (not system-assigned) so the identity and its
   # Key Vault Secrets User role assignment exist before the app's
@@ -41,7 +43,7 @@ resource "azurerm_container_app" "hq" {
   dynamic "secret" {
     for_each = nonsensitive(var.lakebase_database_url != "") ? toset(["set"]) : toset([])
     content {
-      name                = "lakebase-database-url"
+      name                = "lakebase-database-url-prd"
       key_vault_secret_id = azurerm_key_vault_secret.lakebase_database_url[0].versionless_id
       identity            = azurerm_user_assigned_identity.hq.id
     }
@@ -58,7 +60,7 @@ resource "azurerm_container_app" "hq" {
   dynamic "secret" {
     for_each = nonsensitive(var.zug_devs_agent_api_key != "") ? toset(["set"]) : toset([])
     content {
-      name                = "zug-devs-agent-api-key"
+      name                = "zug-devs-agent-api-key-prd"
       key_vault_secret_id = azurerm_key_vault_secret.zug_devs_agent_api_key[0].versionless_id
       identity            = azurerm_user_assigned_identity.hq.id
     }
@@ -69,7 +71,7 @@ resource "azurerm_container_app" "hq" {
     max_replicas = 1
 
     container {
-      name   = "zug-devs-hq"
+      name   = "zug-devs-hq-prd"
       image  = var.container_image
       cpu    = var.container_cpu
       memory = var.container_memory
@@ -84,7 +86,7 @@ resource "azurerm_container_app" "hq" {
 
       env {
         name  = "ZUG_DEVS_ENVIRONMENT"
-        value = "prod"
+        value = "prd"
       }
 
       env {
@@ -96,7 +98,7 @@ resource "azurerm_container_app" "hq" {
         for_each = nonsensitive(var.lakebase_database_url != "") ? toset(["set"]) : toset([])
         content {
           name        = "LAKEBASE_DATABASE_URL"
-          secret_name = "lakebase-database-url"
+          secret_name = "lakebase-database-url-prd"
         }
       }
 
@@ -104,7 +106,7 @@ resource "azurerm_container_app" "hq" {
         for_each = nonsensitive(var.zug_devs_agent_api_key != "") ? toset(["set"]) : toset([])
         content {
           name        = "ZUG_DEVS_AGENT_API_KEY"
-          secret_name = "zug-devs-agent-api-key"
+          secret_name = "zug-devs-agent-api-key-prd"
         }
       }
 

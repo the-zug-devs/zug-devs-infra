@@ -40,7 +40,10 @@ resource "databricks_postgres_project" "platform" {
   }
 }
 
-# Adopt the implicitly created production branch.
+# Adopt the implicitly created production branch. Naming
+# exception: Lakebase branch rename is not supported (UI/API),
+# and the root/default branch is platform-named "production",
+# so it cannot become "prd"; dev branch is "dev".
 resource "databricks_postgres_branch" "production" {
   count = var.enable_lakebase ? 1 : 0
 

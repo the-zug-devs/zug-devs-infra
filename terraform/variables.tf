@@ -17,9 +17,9 @@ variable "manage_resource_group" {
 }
 
 variable "app_name" {
-  description = "Name of the zug-devs-hq Container App."
+  description = "Name of the prod (prd) Container App. Naming convention: per-environment resources carry a -prd / -dev suffix; shared resources carry none."
   type        = string
-  default     = "zug-devs-hq"
+  default     = "zug-devs-hq-prd"
 }
 
 variable "container_image" {
@@ -222,14 +222,14 @@ variable "dev_container_image" {
 }
 
 variable "dev_lakebase_database_url" {
-  description = "Dev Lakebase branch connection string (dev app env LAKEBASE_DATABASE_URL), stored in Key Vault as dev-lakebase-database-url. Empty until the dev branch exists; dev app fails closed without it. Supply via TF_VAR_dev_lakebase_database_url, never commit."
+  description = "Dev Lakebase branch connection string (dev app env LAKEBASE_DATABASE_URL), stored in Key Vault as lakebase-database-url-dev. Empty until the dev branch exists; dev app fails closed without it. Supply via TF_VAR_dev_lakebase_database_url, never commit."
   type        = string
   default     = ""
   sensitive   = true
 }
 
 variable "dev_zug_devs_agent_api_key" {
-  description = "Dev agent client API key (dev app env ZUG_DEVS_AGENT_API_KEY), stored in Key Vault as dev-zug-devs-agent-api-key. Distinct from the prod key so dev access never implies prod access. Empty means dev agent writes fail closed (503). Supply via TF_VAR_dev_zug_devs_agent_api_key, never commit."
+  description = "Dev agent client API key (dev app env ZUG_DEVS_AGENT_API_KEY), stored in Key Vault as zug-devs-agent-api-key-dev. Distinct from the prod key so dev access never implies prod access. Empty means dev agent writes fail closed (503). Supply via TF_VAR_dev_zug_devs_agent_api_key, never commit."
   type        = string
   default     = ""
   sensitive   = true

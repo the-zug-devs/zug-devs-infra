@@ -171,9 +171,13 @@ via the `azurerm` backend (`terraform/backend.tf`):
 - The Container App's live image tag is owned by CI
   (`az containerapp update`); Terraform ignores image drift.
 - Secrets live in **Azure Key Vault** (`keyvault.tf`, Standard tier,
-  RBAC authorization): `lakebase-database-url`,
-  `zug-devs-agent-api-key` (the agent client credential — Muse,
-  distinct from Entra human auth), and `entra-client-secret`. Values
+  RBAC authorization): per-environment secrets carry a `-prd` /
+  `-dev` suffix — `lakebase-database-url-prd`,
+  `zug-devs-agent-api-key-prd` (the agent client credential —
+  Muse, distinct from Entra human auth),
+  `lakebase-database-url-dev`, `zug-devs-agent-api-key-dev` —
+  plus shared `entra-client-secret` (one Entra registration for
+  both apps, so no suffix). Values
   arrive via sensitive Terraform variables at apply time, never
   committed; optional secrets are created only once real values
   exist, and the app fails closed without them. The Container App
@@ -193,7 +197,14 @@ via the `azurerm` backend (`terraform/backend.tf`):
 
 Prod + dev (`enable_dev`, default true): second scale-to-zero
 Container App in the same environment, own identity, per-env Key
-Vault secrets (`dev-*`), Lakebase dev branch cloned from prod.
+Vault secrets (`*-dev`; prod is `*-prd`), Lakebase dev branch
+cloned from prod. Naming convention: per-environment resources
+end `-prd` / `-dev` (apps `zug-devs-hq-prd` / `zug-devs-hq-dev`,
+identities `id-zug-devs-hq-prd` / `id-zug-devs-hq-dev`); shared
+resources (resource group, ACA environment, Key Vault, Databricks
+workspace, Log Analytics, budget, Lakebase project) carry no
+suffix. Lakebase branch exception: rename is unsupported and the
+root branch is platform-named `production`; dev branch is `dev`.
 Dev is private staging with **real data** — Entra-gated, DEV-badged,
 never screenshot/share it. Refresh = Lakebase App → Branches → dev →
 "Reset from parent" (UI-only; connection details unchanged;
@@ -210,9 +221,9 @@ terraform/
   backend.tf         azurerm state backend (Entra + OIDC)
   variables.tf       region, image, secrets, workspace name
   resource_group.tf  bootstrap-owned RG (data source) + Log Analytics
-  container_app.tf   ACA environment + zug-devs-hq app (scale-to-zero)
+  container_app.tf   ACA environment + zug-devs-hq-prd app (scale-to-zero)
   keyvault.tf        Key Vault + RBAC + app identity + secrets
-  dev.tf             dev environment (app, identity, dev-* secrets, auth)
+  dev.tf             dev environment (app, identity, *-dev secrets, auth)
   lakebase.tf        Lakebase project/branch/endpoint (min CU, 60s suspend)
   budget.tf          $10/mo budget alert guardrail
   auth.tf            ACA Easy Auth (Entra) via azapi; /api/wealth/* exempt

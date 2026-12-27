@@ -25,7 +25,7 @@
 # environments. Key Vault RBAC is vault-scoped — there is no
 # per-secret RBAC — so each app identity (Secrets User on the
 # vault) can technically read the other environment's secrets.
-# Separation is by distinct secrets (dev-*), distinct identities,
+# Separation is by distinct secrets (*-prd / *-dev), distinct identities,
 # and distinct agent keys, not by vault boundary. True isolation
 # would need two vaults; for a single-owner portfolio setup the
 # one-vault limitation is accepted and documented here. The app
@@ -59,7 +59,7 @@ resource "azurerm_role_assignment" "key_vault_secrets_user_dev" {
 resource "azurerm_key_vault_secret" "dev_lakebase_database_url" {
   count = var.enable_dev && nonsensitive(var.dev_lakebase_database_url != "") ? 1 : 0
 
-  name         = "dev-lakebase-database-url"
+  name         = "lakebase-database-url-dev"
   value        = var.dev_lakebase_database_url
   key_vault_id = azurerm_key_vault.platform.id
   content_type = "Dev Lakebase branch connection string (LAKEBASE_DATABASE_URL)"
@@ -71,7 +71,7 @@ resource "azurerm_key_vault_secret" "dev_lakebase_database_url" {
 resource "azurerm_key_vault_secret" "dev_zug_devs_agent_api_key" {
   count = var.enable_dev && nonsensitive(var.dev_zug_devs_agent_api_key != "") ? 1 : 0
 
-  name         = "dev-zug-devs-agent-api-key"
+  name         = "zug-devs-agent-api-key-dev"
   value        = var.dev_zug_devs_agent_api_key
   key_vault_id = azurerm_key_vault.platform.id
   content_type = "Dev agent client API key (ZUG_DEVS_AGENT_API_KEY)"
@@ -101,7 +101,7 @@ resource "azurerm_container_app" "dev" {
   dynamic "secret" {
     for_each = nonsensitive(var.dev_lakebase_database_url != "") ? toset(["set"]) : toset([])
     content {
-      name                = "lakebase-database-url"
+      name                = "lakebase-database-url-dev"
       key_vault_secret_id = azurerm_key_vault_secret.dev_lakebase_database_url[0].versionless_id
       identity            = azurerm_user_assigned_identity.dev[0].id
     }
@@ -116,7 +116,7 @@ resource "azurerm_container_app" "dev" {
   dynamic "secret" {
     for_each = nonsensitive(var.dev_zug_devs_agent_api_key != "") ? toset(["set"]) : toset([])
     content {
-      name                = "zug-devs-agent-api-key"
+      name                = "zug-devs-agent-api-key-dev"
       key_vault_secret_id = azurerm_key_vault_secret.dev_zug_devs_agent_api_key[0].versionless_id
       identity            = azurerm_user_assigned_identity.dev[0].id
     }
@@ -127,7 +127,7 @@ resource "azurerm_container_app" "dev" {
     max_replicas = 1
 
     container {
-      name   = "zug-devs-hq"
+      name   = "zug-devs-hq-dev"
       image  = var.dev_container_image
       cpu    = var.container_cpu
       memory = var.container_memory
@@ -151,7 +151,7 @@ resource "azurerm_container_app" "dev" {
         for_each = nonsensitive(var.dev_lakebase_database_url != "") ? toset(["set"]) : toset([])
         content {
           name        = "LAKEBASE_DATABASE_URL"
-          secret_name = "lakebase-database-url"
+          secret_name = "lakebase-database-url-dev"
         }
       }
 
@@ -159,7 +159,7 @@ resource "azurerm_container_app" "dev" {
         for_each = nonsensitive(var.dev_zug_devs_agent_api_key != "") ? toset(["set"]) : toset([])
         content {
           name        = "ZUG_DEVS_AGENT_API_KEY"
-          secret_name = "zug-devs-agent-api-key"
+          secret_name = "zug-devs-agent-api-key-dev"
         }
       }
 

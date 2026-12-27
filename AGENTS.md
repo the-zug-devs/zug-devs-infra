@@ -36,7 +36,8 @@ sensitive:**
 ## What this repo is
 
 Terraform + GitHub Actions for The Zug Devs platform: Azure
-Container Apps (scale-to-zero) hosting `zug-devs-hq`, Azure
+Container Apps (scale-to-zero) hosting `zug-devs-hq-prd` +
+`zug-devs-hq-dev`, Azure
 Databricks paid Lakebase for data, Log Analytics. State in ADLS
 Gen2, outside Terraform (bootstrap script owns the resource group).
 

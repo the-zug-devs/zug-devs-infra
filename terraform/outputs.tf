@@ -4,7 +4,7 @@ output "resource_group_name" {
 }
 
 output "container_app_url" {
-  description = "Public URL of the zug-devs-hq Container App."
+  description = "Public URL of the prod (prd) Container App, zug-devs-hq-prd."
   value       = "https://${azurerm_container_app.hq.ingress[0].fqdn}"
 }
 
@@ -34,7 +34,7 @@ output "lakebase_endpoint_name" {
 }
 
 output "key_vault_name" {
-  description = "Key Vault holding platform secrets (LAKEBASE_DATABASE_URL, ZUG_DEVS_AGENT_API_KEY, Entra client secret)."
+  description = "Key Vault holding platform secrets (*-prd / *-dev per environment, plus shared entra-client-secret)."
   value       = azurerm_key_vault.platform.name
 }
 
@@ -44,7 +44,7 @@ output "key_vault_uri" {
 }
 
 output "app_identity_principal_id" {
-  description = "Principal ID of the Container App's user-assigned identity (Key Vault Secrets User)."
+  description = "Principal ID of the prod (prd) Container App's user-assigned identity (Key Vault Secrets User)."
   value       = azurerm_user_assigned_identity.hq.principal_id
 }
 
