@@ -7,8 +7,8 @@
 # why real wealth/health values may live in this Lakebase and never
 # in a Free Edition one. See zug-devs-hq docs/architecture.md.
 #
-# The Lakebase project/database itself is created inside the workspace
-# (Databricks provider / UI) once the workspace exists; its connection
+# The Lakebase project/branch/endpoint are in lakebase.tf (phase-2,
+# enable_lakebase), pinned to minimum scale-to-zero. Its connection
 # string then feeds var.database_url for the Container App secret.
 
 resource "azurerm_databricks_workspace" "platform" {

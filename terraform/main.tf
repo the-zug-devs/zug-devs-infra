@@ -8,7 +8,7 @@ terraform {
     }
     databricks = {
       source  = "databricks/databricks"
-      version = "~> 1.60"
+      version = "~> 1.120"
     }
     # azurerm has no container app auth config resource; azapi
     # manages Microsoft.App/containerApps/authConfigs (auth.tf).

@@ -102,3 +102,43 @@ variable "entra_client_secret" {
     error_message = "entra_client_secret must be set (Easy Auth is fail-closed)."
   }
 }
+
+variable "enable_lakebase" {
+  description = "Phase-2 gate: create the Lakebase project/branch/endpoint. Requires var.databricks_host set to the live workspace. Leave false for the first apply that creates the workspace."
+  type        = bool
+  default     = false
+}
+
+variable "lakebase_project_id" {
+  description = "Lakebase Autoscaling project ID (lowercase, hyphens)."
+  type        = string
+  default     = "zug-devs"
+}
+
+variable "lakebase_min_cu" {
+  description = "Lakebase minimum compute units. 0.5 is the platform minimum; keep it there for cost."
+  type        = number
+  default     = 0.5
+
+  validation {
+    condition     = var.lakebase_min_cu >= 0.5
+    error_message = "lakebase_min_cu minimum is 0.5 CU."
+  }
+}
+
+variable "lakebase_max_cu" {
+  description = "Lakebase maximum compute units (autoscaling ceiling)."
+  type        = number
+  default     = 2.0
+}
+
+variable "lakebase_suspend_timeout" {
+  description = "Scale-to-zero idle timeout. 60s is the platform minimum and the cost-control setting: the 24h default would keep compute always-on with daily use. Valid range 60s-604800s."
+  type        = string
+  default     = "60s"
+
+  validation {
+    condition     = can(regex("^[0-9]+s$", var.lakebase_suspend_timeout))
+    error_message = "lakebase_suspend_timeout must be whole seconds, e.g. \"60s\"."
+  }
+}
