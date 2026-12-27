@@ -127,9 +127,14 @@ variable "lakebase_min_cu" {
 }
 
 variable "lakebase_max_cu" {
-  description = "Lakebase maximum compute units (autoscaling ceiling)."
+  description = "Lakebase maximum compute units (autoscaling ceiling). Defaults to 0.5 = the minimum: a single-user app does not need to scale up, and a fixed floor keeps cost predictable (~$2-5/mo). Raise deliberately only if real load ever demands it."
   type        = number
-  default     = 2.0
+  default     = 0.5
+
+  validation {
+    condition     = var.lakebase_max_cu >= var.lakebase_min_cu
+    error_message = "lakebase_max_cu must be at least lakebase_min_cu."
+  }
 }
 
 variable "lakebase_suspend_timeout" {

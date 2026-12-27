@@ -1,5 +1,6 @@
 terraform {
-  required_version = ">= 1.6"
+  # >= 1.9 for cross-variable validation (lakebase_max_cu >= lakebase_min_cu).
+  required_version = ">= 1.9"
 
   required_providers {
     azurerm = {

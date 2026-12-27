@@ -1,7 +1,11 @@
 # Lakebase Autoscaling project (paid Azure Databricks Postgres).
 #
 # Cost control is the point of this file: scale-to-zero with the
-# MINIMUM suspend timeout (60s) and minimum compute (0.5 CU).
+# MINIMUM suspend timeout (60s) and fixed minimum compute
+# (min = max = 0.5 CU; a single-user app does not need autoscaling
+# headroom, and a fixed floor keeps the bill predictable at a few
+# dollars a month — raise var.lakebase_max_cu deliberately only
+# if real load ever demands it).
 # The platform default timeout is 24 hours, which with daily use
 # means the compute never suspends (~$40/mo always-on at 0.5 CU);
 # 60s brings it to a few dollars a month. Do not raise these
