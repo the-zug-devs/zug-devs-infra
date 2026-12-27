@@ -204,7 +204,7 @@ variable "key_vault_name" {
 }
 
 variable "enable_dev" {
-  description = "Create the dev environment: second Container App in the same ACA environment (scale-to-zero, floor size), its own identity, per-env Key Vault secrets, and (with enable_lakebase) a Lakebase dev branch + endpoint. Portfolio/show-off environment seeded with generic sample data only — never a copy of prod data. Default true; set false to run prod-only."
+  description = "Create the dev environment: second Container App in the same ACA environment (scale-to-zero, floor size), its own identity, per-env Key Vault secrets, and (with enable_lakebase) a Lakebase dev branch + endpoint. Private staging: dev branch is a copy of prod (real data, Entra-gated, never demo/screenshot material), reset from parent to refresh. Default true; set false to run prod-only."
   type        = bool
   default     = true
 }

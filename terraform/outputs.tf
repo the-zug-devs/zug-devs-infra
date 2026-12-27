@@ -54,7 +54,7 @@ output "dev_container_app_url" {
 }
 
 output "lakebase_dev_branch_name" {
-  description = "Lakebase dev branch resource path (empty until enable_lakebase + enable_dev). Seed generic sample data only."
+  description = "Lakebase dev branch resource path (empty until enable_lakebase + enable_dev). Private staging clone of prod; reset from parent to refresh."
   value       = var.enable_lakebase && var.enable_dev ? databricks_postgres_branch.dev[0].name : ""
 }
 

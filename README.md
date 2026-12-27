@@ -193,11 +193,14 @@ via the `azurerm` backend (`terraform/backend.tf`):
 
 Prod + dev (`enable_dev`, default true): second scale-to-zero
 Container App in the same environment, own identity, per-env Key
-Vault secrets (`dev-*`), Lakebase dev branch seeded with generic
-sample data only. Ordering matters — dev branch is created from an
-empty prod before private seeding. One vault serves both; Key Vault
-RBAC is vault-scoped, so isolation is distinct secrets/identities,
-not a vault boundary. See `terraform/dev.tf`.
+Vault secrets (`dev-*`), Lakebase dev branch cloned from prod.
+Dev is private staging with **real data** — Entra-gated, DEV-badged,
+never screenshot/share it. Refresh = Lakebase App → Branches → dev →
+"Reset from parent" (UI-only; connection details unchanged;
+`scripts/refresh-dev-branch.sh` checks state and prints steps).
+One vault serves both; Key Vault RBAC is vault-scoped, so isolation
+is distinct secrets/identities, not a vault boundary. See
+`terraform/dev.tf`.
 
 ## Layout
 

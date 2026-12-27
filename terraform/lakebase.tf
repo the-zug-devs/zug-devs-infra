@@ -75,12 +75,10 @@ resource "databricks_postgres_endpoint" "primary" {
   replace_existing = true
 }
 
-# Dev branch: copy-on-write from production AT CREATION TIME.
-# Created in the same phase-2 apply as production, while prod is
-# still empty (schema only) — then seeded with generic sample data.
-# NEVER recreate/reset this branch from a seeded prod and demo it
-# without re-seeding sample data first: a fresh branch of a seeded
-# prod contains real data. See dev.tf header + launch checklist.
+# Dev branch: copy-on-write clone of production, reset from parent
+# (UI-only) to refresh — private staging with real data, Entra-gated,
+# never demo/screenshot material. Unprotected so reset stays legal;
+# no child branches. See dev.tf header for the refresh procedure.
 resource "databricks_postgres_branch" "dev" {
   count = var.enable_lakebase && var.enable_dev ? 1 : 0
 

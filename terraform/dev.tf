@@ -1,18 +1,25 @@
-# Dev environment (owner-approved 2026-12-26): a show-off/portfolio
-# twin of prod — same image, same ACA environment, same floor size,
-# scale-to-zero — backed by a Lakebase dev branch seeded with the
-# generic sample persona ONLY.
+# Dev environment (owner-approved 2026-12-26): private staging —
+# same image, same ACA environment, same floor size, scale-to-zero —
+# backed by a Lakebase dev branch that is a copy of prod, reset to
+# refresh. Purpose: prove changes work against real-shaped (real)
+# data before they reach prod.
 #
-# ⚠ DATA RULE: a Lakebase branch is copy-on-write from its parent at
-# creation time. If the dev branch were created after prod is seeded
-# with real definitions/data, dev would contain a copy of prod.
-# Ordering is therefore part of the design (launch checklist):
-#   1. Phase-2 apply creates prod branch + dev branch while prod is
-#      still EMPTY (schema only, zero seed rows).
-#   2. Seed dev with generic sample data; seed prod privately.
-# If dev is ever recreated after prod has real data, it must be
-# reset and re-seeded with sample data before anyone is shown it —
-# never demo against a fresh branch of a seeded prod.
+# ⚠ PRIVACY: dev contains REAL prod data (branch = copy-on-write
+# clone of production, reset from parent to refresh). It is
+# Entra-gated like prod and badged DEV in the UI, but it is NOT
+# demo-safe: never screenshot, screen-share, or show dev to anyone
+# you would not show prod. Public-repo rule unchanged: data lives
+# only in the database, never in source.
+#
+# Refresh procedure: Lakebase branch reset is UI-only (no CLI/API
+# as of Dec 2026) — Lakebase App → project → Branches → dev menu →
+# "Reset from parent". Connection details do not change; existing
+# connections drop briefly and reconnect. Dev branch is deliberately
+# unprotected (protected branches cannot be reset) and must have no
+# child branches. scripts/refresh-dev-branch.sh checks branch state
+# and prints these steps. Delete+recreate via CLI is possible but
+# changes endpoint/connection details and drifts Terraform state —
+# UI reset is the supported path.
 #
 # Isolation, honestly stated: one Key Vault serves both
 # environments. Key Vault RBAC is vault-scoped — there is no
