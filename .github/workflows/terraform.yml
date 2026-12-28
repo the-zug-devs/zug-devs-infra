@@ -1,0 +1,170 @@
+name: Terraform
+
+on:
+  pull_request:
+    paths:
+      - "terraform/**"
+      - ".github/workflows/terraform.yml"
+  push:
+    branches: [main]
+    paths:
+      - "terraform/**"
+      - ".github/workflows/terraform.yml"
+  workflow_dispatch:
+
+# Flow (per owner requirement): plan -> show it -> get approval -> apply.
+# - Pull request: plan, posted as a PR comment for review.
+# - Merge to main: plan again, save the plan file as an artifact, then
+#   the apply job waits on the `production` GitHub Environment approval
+#   (required reviewers — MUST be configured in Settings > Environments;
+#   without reviewers there is no gate) and applies the SAVED plan file,
+#   never a fresh re-plan. What was reviewed is what gets applied.
+#
+# Two credential systems:
+# - Azure state backend: Entra ID + OIDC federation (azure/login).
+#   ZUG_DEVS_AZURE_GITHUB_OIDC_CLIENT_ID / ZUG_DEVS_ENTRA_TENANT_ID / ZUG_DEVS_AZURE_SUBSCRIPTION_ID are
+#   GitHub Actions *variables* (identifiers, not secrets).
+# - Databricks resources: DATABRICKS_HOST + DATABRICKS_TOKEN secrets
+#   (Free Edition has no OIDC federation). Absent Databricks secrets do
+#   NOT block Azure-only plans; they only matter once Databricks
+#   resources are enabled in app.tf.
+# Until Azure OIDC variables exist, jobs skip with a notice.
+
+permissions:
+  contents: read
+  id-token: write
+  pull-requests: write
+
+concurrency:
+  group: terraform-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  TF_VAR_databricks_host: ${{ secrets.DATABRICKS_HOST }}
+  # Easy Auth registration is Terraform-managed (entra.tf); only the
+  # owner's object ID is supplied. No ENTRA_CLIENT_SECRET exists.
+  TF_VAR_owner_entra_object_id: ${{ vars.OWNER_ENTRA_OBJECT_ID }}
+  DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+  DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+  ARM_CLIENT_ID: ${{ vars.ZUG_DEVS_AZURE_GITHUB_OIDC_CLIENT_ID }}
+  ARM_TENANT_ID: ${{ vars.ZUG_DEVS_ENTRA_TENANT_ID }}
+  ARM_SUBSCRIPTION_ID: ${{ vars.ZUG_DEVS_AZURE_SUBSCRIPTION_ID }}
+  ARM_USE_OIDC: "true"
+  TF_IN_AUTOMATION: "true"
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      ready: ${{ steps.guard.outputs.ready }}
+    defaults:
+      run:
+        working-directory: terraform
+    steps:
+      - name: Guard — skip until Azure OIDC variables are configured
+        id: guard
+        run: |
+          if [ -z "$ARM_CLIENT_ID" ] || [ -z "$ARM_TENANT_ID" ] || [ -z "$ARM_SUBSCRIPTION_ID" ]; then
+            echo "::notice::Azure OIDC variables not set yet — skipping Terraform plan. See README one-time setup."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.guard.outputs.ready == 'true'
+      - uses: hashicorp/setup-terraform@v3
+        if: steps.guard.outputs.ready == 'true'
+      - name: Azure login (OIDC, no stored keys)
+        if: steps.guard.outputs.ready == 'true'
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.ZUG_DEVS_AZURE_GITHUB_OIDC_CLIENT_ID }}
+          tenant-id: ${{ vars.ZUG_DEVS_ENTRA_TENANT_ID }}
+          subscription-id: ${{ vars.ZUG_DEVS_AZURE_SUBSCRIPTION_ID }}
+      - name: Format check
+        if: steps.guard.outputs.ready == 'true'
+        run: terraform fmt -check -diff
+      - name: Init
+        if: steps.guard.outputs.ready == 'true'
+        run: terraform init -input=false
+      - name: Validate
+        if: steps.guard.outputs.ready == 'true'
+        run: terraform validate
+      - name: Plan (saved to file — this exact plan is what apply runs)
+        if: steps.guard.outputs.ready == 'true'
+        run: |
+          terraform plan -input=false -no-color -out=tfplan | tee plan.txt
+          terraform show -no-color tfplan >> plan.txt
+      - name: Upload saved plan
+        if: steps.guard.outputs.ready == 'true' && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tfplan-${{ github.sha }}
+          path: terraform/tfplan
+          retention-days: 7
+      - name: Post plan to PR
+        if: steps.guard.outputs.ready == 'true' && github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            let plan = fs.readFileSync('terraform/plan.txt', 'utf8');
+            const max = 60000;
+            if (plan.length > max) plan = plan.slice(0, max) + '\n... (truncated)';
+            const marker = '<!-- terraform-plan -->';
+            const body = marker + '\n### Terraform plan\n\n```text\n' + plan + '\n```';
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner, repo: context.repo.repo,
+              issue_number: context.issue.number,
+            });
+            const existing = comments.find(c => c.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner, repo: context.repo.repo,
+                comment_id: existing.id, body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner, repo: context.repo.repo,
+                issue_number: context.issue.number, body,
+              });
+            }
+
+  apply:
+    needs: plan
+    if: >-
+      needs.plan.outputs.ready == 'true' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    # Approval gate: required reviewers MUST be configured on this
+    # environment (Settings > Environments > production), otherwise
+    # apply runs without waiting for anyone.
+    environment: production
+    concurrency:
+      group: terraform-apply
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: terraform
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - name: Azure login (OIDC, no stored keys)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.ZUG_DEVS_AZURE_GITHUB_OIDC_CLIENT_ID }}
+          tenant-id: ${{ vars.ZUG_DEVS_ENTRA_TENANT_ID }}
+          subscription-id: ${{ vars.ZUG_DEVS_AZURE_SUBSCRIPTION_ID }}
+      - name: Format check
+        run: terraform fmt -check -diff
+      - name: Init
+        run: terraform init -input=false
+      - name: Download saved plan from the plan job
+        uses: actions/download-artifact@v4
+        with:
+          name: tfplan-${{ github.sha }}
+          path: terraform
+      - name: Show the plan being applied
+        run: terraform show -no-color tfplan
+      - name: Apply the saved plan (no re-plan)
+        run: terraform apply -input=false -no-color tfplan
