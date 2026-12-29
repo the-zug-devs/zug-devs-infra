@@ -14,11 +14,21 @@ on:
 
 # Flow (per owner requirement): plan -> show it -> get approval -> apply.
 # - Pull request: plan, posted as a PR comment for review.
-# - Merge to main: plan again, save the plan file as an artifact, then
-#   the apply job waits on the `production` GitHub Environment approval
+# - Merge to main: plan again, encrypt the plan file with a one-time
+#   key that never leaves the runner except as an environment-scoped
+#   secret, upload ONLY the ciphertext as an artifact, then the apply
+#   job waits on the `production` GitHub Environment approval
 #   (required reviewers — MUST be configured in Settings > Environments;
-#   without reviewers there is no gate) and applies the SAVED plan file,
-#   never a fresh re-plan. What was reviewed is what gets applied.
+#   without reviewers there is no gate), decrypts, and applies the
+#   SAVED plan file, never a fresh re-plan. What was reviewed is what
+#   gets applied.
+#
+# SECURITY (Dec 29, 2026): this is a PUBLIC repo, so artifacts are
+# downloadable by anyone signed in to GitHub, and a saved tfplan
+# contains sensitive values in cleartext. NEVER upload a plaintext
+# tfplan (or plan.json, which also carries sensitive values). The
+# plan is encrypted with openssl AES-256-CBC + PBKDF2 using the
+# TFPLAN_ENCRYPTION_KEY secret; retention is 1 day.
 #
 # Two credential systems:
 # - Azure state backend: Entra ID + OIDC federation (azure/login).
@@ -47,7 +57,7 @@ env:
   TF_VAR_zug_devs_agent_api_key: ${{ secrets.TF_VAR_ZUG_DEVS_AGENT_API_KEY }}
   TF_VAR_dev_zug_devs_agent_api_key: ${{ secrets.TF_VAR_DEV_ZUG_DEVS_AGENT_API_KEY }}
   TF_VAR_budget_contact_emails: ${{ secrets.TF_VAR_BUDGET_CONTACT_EMAILS }}
-  TF_VAR_enable_lakebase: ${{ vars.ENABLE_LAKEBASE }}
+  TF_VAR_enable_lakebase: ${{ vars.ENABLE_LAKEBASE || 'false' }}
   DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
   DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
   ARM_CLIENT_ID: ${{ vars.ZUG_DEVS_AZURE_GITHUB_OIDC_CLIENT_ID }}
@@ -128,13 +138,25 @@ jobs:
           PYEOF
           # Same summary on the run's Summary page in the Actions UI.
           { echo "### Terraform plan"; echo; cat plan-summary.md; } >> "$GITHUB_STEP_SUMMARY"
-      - name: Upload saved plan
+      - name: Encrypt saved plan (public repo — never upload plaintext tfplan)
+        if: steps.guard.outputs.ready == 'true' && github.event_name != 'pull_request'
+        working-directory: terraform
+        env:
+          TFPLAN_ENCRYPTION_KEY: ${{ secrets.TFPLAN_ENCRYPTION_KEY }}
+        run: |
+          if [ -z "$TFPLAN_ENCRYPTION_KEY" ]; then
+            echo "::error::TFPLAN_ENCRYPTION_KEY secret is not set — refusing to upload a plaintext plan from a public repo."
+            exit 1
+          fi
+          openssl enc -aes-256-cbc -pbkdf2 -salt -in tfplan -out tfplan.enc -pass env:TFPLAN_ENCRYPTION_KEY
+          rm -f tfplan plan.json
+      - name: Upload encrypted saved plan
         if: steps.guard.outputs.ready == 'true' && github.event_name != 'pull_request'
         uses: actions/upload-artifact@v7
         with:
           name: tfplan-${{ github.sha }}
-          path: terraform/tfplan
-          retention-days: 7
+          path: terraform/tfplan.enc
+          retention-days: 1
       - name: Post plan to PR
         if: steps.guard.outputs.ready == 'true' && github.event_name == 'pull_request'
         uses: actions/github-script@v7
@@ -195,11 +217,17 @@ jobs:
         run: terraform fmt -check -diff
       - name: Init
         run: terraform init -input=false
-      - name: Download saved plan from the plan job
+      - name: Download encrypted saved plan from the plan job
         uses: actions/download-artifact@v8
         with:
           name: tfplan-${{ github.sha }}
           path: terraform
+      - name: Decrypt saved plan
+        env:
+          TFPLAN_ENCRYPTION_KEY: ${{ secrets.TFPLAN_ENCRYPTION_KEY }}
+        run: |
+          openssl enc -d -aes-256-cbc -pbkdf2 -in tfplan.enc -out tfplan -pass env:TFPLAN_ENCRYPTION_KEY
+          rm -f tfplan.enc
       - name: Show the plan being applied
         run: terraform show tfplan
       - name: Apply the saved plan (no re-plan)
