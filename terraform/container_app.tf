@@ -17,6 +17,13 @@ resource "azurerm_container_app_environment" "platform" {
   logs_destination           = "log-analytics"
   log_analytics_workspace_id = azurerm_log_analytics_workspace.platform.id
   tags                       = local.common_tags
+
+  # Azure auto-creates this default profile; declaring it stops
+  # every plan proposing to remove it (azurerm 5.x drift).
+  workload_profile {
+    name                  = "Consumption"
+    workload_profile_type = "Consumption"
+  }
 }
 
 resource "azurerm_container_app" "hq" {
@@ -24,6 +31,7 @@ resource "azurerm_container_app" "hq" {
   container_app_environment_id = azurerm_container_app_environment.platform.id
   resource_group_name          = local.resource_group_name
   revision_mode                = "Single"
+  workload_profile_name        = "Consumption" # Azure-stamped default; declared to stop plan drift
   tags                         = merge(local.common_tags, { environment = "prd" })
 
   # User-assigned (not system-assigned) so the identity and its
