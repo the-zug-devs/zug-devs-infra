@@ -14,6 +14,7 @@ resource "azurerm_container_app_environment" "platform" {
   name                       = "cae-zug-devs"
   location                   = local.location
   resource_group_name        = local.resource_group_name
+  logs_destination           = "log-analytics"
   log_analytics_workspace_id = azurerm_log_analytics_workspace.platform.id
   tags                       = local.common_tags
 }
