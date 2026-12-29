@@ -94,8 +94,12 @@ jobs:
         if: steps.guard.outputs.ready == 'true'
         working-directory: terraform
         run: |
-          terraform plan -input=false -no-color -out=tfplan | tee plan.txt
-          terraform show -no-color tfplan >> plan.txt
+          # Colored in the Actions log; plain copy for the PR comment
+          # (GitHub markdown does not render ANSI). diff fence gives
+          # green/red +/- lines in the comment.
+          terraform plan -input=false -out=tfplan
+          terraform show tfplan
+          terraform show -no-color tfplan > plan.txt
           # Human summary for the PR comment: counts + one line per
           # resource action, derived from the saved plan JSON.
           terraform show -json tfplan > plan.json
@@ -137,7 +141,7 @@ jobs:
             if (plan.length > max) plan = plan.slice(0, max) + '\n... (truncated)';
             const marker = '<!-- terraform-plan -->';
             const body = marker + '\n### Terraform plan\n\n' + summary +
-              '\n<details><summary>Full plan output</summary>\n\n```text\n' +
+              '\n<details><summary>Full plan output</summary>\n\n```diff\n' +
               plan + '\n```\n\n</details>';
             const { data: comments } = await github.rest.issues.listComments({
               owner: context.repo.owner, repo: context.repo.repo,
@@ -191,6 +195,6 @@ jobs:
           name: tfplan-${{ github.sha }}
           path: terraform
       - name: Show the plan being applied
-        run: terraform show -no-color tfplan
+        run: terraform show tfplan
       - name: Apply the saved plan (no re-plan)
-        run: terraform apply -input=false -no-color tfplan
+        run: terraform apply -input=false tfplan
