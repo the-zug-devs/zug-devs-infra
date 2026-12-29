@@ -40,3 +40,12 @@ resource "azurerm_log_analytics_workspace" "platform" {
   daily_quota_gb      = var.log_analytics_daily_quota_gb
   tags                = local.common_tags
 }
+
+# The human owner holds Owner on the resource group: the deployer
+# service principal created everything, so without this the owner
+# cannot even open the Databricks workspace it created.
+resource "azurerm_role_assignment" "owner_resource_group" {
+  scope                = local.resource_group_id
+  role_definition_name = "Owner"
+  principal_id         = var.owner_entra_object_id
+}
