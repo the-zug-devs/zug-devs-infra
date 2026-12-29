@@ -5,7 +5,7 @@ terraform {
   required_providers {
     azurerm = {
       source  = "hashicorp/azurerm"
-      version = "~> 5.16"
+      version = "~> 5.0"
     }
     databricks = {
       source  = "databricks/databricks"
@@ -42,6 +42,11 @@ provider "azurerm" {
 # secrets. The workspace itself is created by azurerm (databricks.tf).
 provider "databricks" {
   host = var.databricks_host
+  # PAT auth only. Without auth_type, the provider also picks up the
+  # ARM_* / ACTIONS_ID_TOKEN_* env vars meant for azurerm OIDC and
+  # fails with "more than one authorization method configured:
+  # azure and pat" (Dec 29, 2026).
+  auth_type = "pat"
 }
 
 locals {
