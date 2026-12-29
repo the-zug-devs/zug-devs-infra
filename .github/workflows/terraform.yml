@@ -94,8 +94,34 @@ jobs:
         if: steps.guard.outputs.ready == 'true'
         working-directory: terraform
         run: |
-          terraform plan -input=false -no-color -out=tfplan | tee plan.txt
-          terraform show -no-color tfplan >> plan.txt
+          # Colored in the Actions log; plain copy for the PR comment
+          # (GitHub markdown does not render ANSI). diff fence gives
+          # green/red +/- lines in the comment.
+          terraform plan -input=false -out=tfplan
+          terraform show tfplan
+          terraform show -no-color tfplan > plan.txt
+          # Human summary for the PR comment: counts + one line per
+          # resource action, derived from the saved plan JSON.
+          terraform show -json tfplan > plan.json
+          python3 - <<'PYEOF'
+          import json
+          plan = json.load(open('plan.json'))
+          changes = [c for c in plan.get('resource_changes', [])
+                     if c['change']['actions'] != ['no-op']]
+          verb = {('create',): 'create', ('delete',): 'destroy',
+                  ('update',): 'update', ('delete', 'create'): 'replace',
+                  ('create', 'delete'): 'replace'}
+          counts = {}
+          lines = []
+          for c in changes:
+              v = verb.get(tuple(c['change']['actions']), '/'.join(c['change']['actions']))
+              counts[v] = counts.get(v, 0) + 1
+              lines.append(f"- `{v}` `{c['address']}`")
+          summary = ', '.join(f"{n} to {v}" for v, n in sorted(counts.items())) or 'no changes'
+          with open('plan-summary.md', 'w') as f:
+              f.write(f"**Plan: {summary}.**\n\n")
+              f.write('\n'.join(lines) + ('\n' if lines else ''))
+          PYEOF
       - name: Upload saved plan
         if: steps.guard.outputs.ready == 'true' && github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
@@ -109,11 +135,14 @@ jobs:
         with:
           script: |
             const fs = require('fs');
+            const summary = fs.readFileSync('terraform/plan-summary.md', 'utf8');
             let plan = fs.readFileSync('terraform/plan.txt', 'utf8');
             const max = 60000;
             if (plan.length > max) plan = plan.slice(0, max) + '\n... (truncated)';
             const marker = '<!-- terraform-plan -->';
-            const body = marker + '\n### Terraform plan\n\n```text\n' + plan + '\n```';
+            const body = marker + '\n### Terraform plan\n\n' + summary +
+              '\n<details><summary>Full plan output</summary>\n\n```diff\n' +
+              plan + '\n```\n\n</details>';
             const { data: comments } = await github.rest.issues.listComments({
               owner: context.repo.owner, repo: context.repo.repo,
               issue_number: context.issue.number,
@@ -166,6 +195,6 @@ jobs:
           name: tfplan-${{ github.sha }}
           path: terraform
       - name: Show the plan being applied
-        run: terraform show -no-color tfplan
+        run: terraform show tfplan
       - name: Apply the saved plan (no re-plan)
-        run: terraform apply -input=false -no-color tfplan
+        run: terraform apply -input=false tfplan
