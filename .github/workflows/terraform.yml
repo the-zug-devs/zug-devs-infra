@@ -44,6 +44,10 @@ env:
   # Easy Auth registration is Terraform-managed (entra.tf); only the
   # owner's object ID is supplied. No ENTRA_CLIENT_SECRET exists.
   TF_VAR_owner_entra_object_id: ${{ vars.OWNER_ENTRA_OBJECT_ID }}
+  TF_VAR_zug_devs_agent_api_key: ${{ secrets.TF_VAR_ZUG_DEVS_AGENT_API_KEY }}
+  TF_VAR_dev_zug_devs_agent_api_key: ${{ secrets.TF_VAR_DEV_ZUG_DEVS_AGENT_API_KEY }}
+  TF_VAR_budget_contact_emails: ${{ secrets.TF_VAR_BUDGET_CONTACT_EMAILS }}
+  TF_VAR_enable_lakebase: ${{ vars.ENABLE_LAKEBASE }}
   DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
   DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
   ARM_CLIENT_ID: ${{ vars.ZUG_DEVS_AZURE_GITHUB_OIDC_CLIENT_ID }}
@@ -122,6 +126,8 @@ jobs:
               f.write(f"**Plan: {summary}.**\n\n")
               f.write('\n'.join(lines) + ('\n' if lines else ''))
           PYEOF
+          # Same summary on the run's Summary page in the Actions UI.
+          { echo "### Terraform plan"; echo; cat plan-summary.md; } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload saved plan
         if: steps.guard.outputs.ready == 'true' && github.event_name != 'pull_request'
         uses: actions/upload-artifact@v7
