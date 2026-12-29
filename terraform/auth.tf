@@ -60,8 +60,11 @@ locals {
         }
       }
       login = {
+        # Token store off: API 2024-03-01 requires a blob SAS URL
+        # setting to enable it, and the app reads identity from
+        # Easy Auth headers, never stored tokens.
         tokenStore = {
-          enabled = true
+          enabled = false
         }
       }
     }
