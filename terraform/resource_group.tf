@@ -41,11 +41,14 @@ resource "azurerm_log_analytics_workspace" "platform" {
   tags                = local.common_tags
 }
 
-# The human owner holds Owner on the resource group: the deployer
+# The human owner holds Contributor on the resource group: the deployer
 # service principal created everything, so without this the owner
-# cannot even open the Databricks workspace it created.
+# cannot even open the Databricks workspace it created. Contributor,
+# not Owner: the deployer's role assignment carries an ABAC condition
+# forbidding it from granting Owner (verified Dec 28, 2026), and the
+# owner already holds Owner at subscription scope.
 resource "azurerm_role_assignment" "owner_resource_group" {
   scope                = local.resource_group_id
-  role_definition_name = "Owner"
+  role_definition_name = "Contributor"
   principal_id         = var.owner_entra_object_id
 }
