@@ -13,7 +13,8 @@
 #                               public blob access off, TLS 1.2+)
 #   - Blob container            tfstate  (private — Terraform state)
 #   - Blob container            data     (private — future data lake use)
-#   - Blob versioning + 30-day soft delete, for state recovery
+#   - 30-day blob + container soft delete, for state recovery
+#     (blob versioning is not supported on HNS/ADLS Gen2 accounts)
 #
 # Prerequisites: Azure CLI installed and `az login` done, with the
 # intended subscription selected (`az account show` to check).
@@ -124,17 +125,18 @@ for CONTAINER in tfstate data; do
   echo "Container ready: ${CONTAINER} (private)"
 done
 
-# --- Versioning + soft delete (state recovery) ----------------------
+# --- Soft delete (state recovery) -----------------------------------
+# Blob versioning is not supported on hierarchical-namespace
+# (ADLS Gen2) accounts, so soft delete is the recovery path.
 az storage account blob-service-properties update \
   --account-name "${STORAGE_ACCOUNT}" \
   --resource-group "${RESOURCE_GROUP}" \
-  --enable-versioning true \
   --enable-delete-retention true \
   --delete-retention-days 30 \
   --enable-container-delete-retention true \
   --container-delete-retention-days 30 \
   --output none
-echo "Blob versioning + 30-day soft delete enabled."
+echo "30-day blob + container soft delete enabled."
 
 # --- What to do with these values -----------------------------------
 SUBSCRIPTION_ID="$(az account show --query id -o tsv)"

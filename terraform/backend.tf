@@ -13,16 +13,13 @@
 # Locking is automatic: the backend takes a lease on the state blob
 # before writing, so concurrent applies cannot corrupt state.
 #
-# TODO after running scripts/bootstrap-state.sh: replace the two
-# placeholder values below with the names the script prints.
-# Storage account names are globally unique across all of Azure,
-# hence the suffix. `terraform init` will fail until these are real —
-# that is intentional; there is no local-state fallback to drift into.
+# Bootstrap ran 2026-12-28: resource group and storage account below
+# are the real names scripts/bootstrap-state.sh created.
 
 terraform {
   backend "azurerm" {
-    resource_group_name  = "rg-zug-devs"     # TODO: confirm after bootstrap
-    storage_account_name = "stzugdevsXXXXXX" # TODO: replace XXXXXX with your suffix
+    resource_group_name  = "rg-zug-devs"
+    storage_account_name = "stzugdevs282310"
     container_name       = "tfstate"
     key                  = "zug-devs-infra.tfstate"
 
