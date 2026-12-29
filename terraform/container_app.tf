@@ -17,6 +17,13 @@ resource "azurerm_container_app_environment" "platform" {
   logs_destination           = "log-analytics"
   log_analytics_workspace_id = azurerm_log_analytics_workspace.platform.id
   tags                       = local.common_tags
+
+  # Azure auto-creates this default profile; declaring it stops
+  # every plan proposing to remove it (azurerm 5.x drift).
+  workload_profile {
+    name                  = "Consumption"
+    workload_profile_type = "Consumption"
+  }
 }
 
 resource "azurerm_container_app" "hq" {
