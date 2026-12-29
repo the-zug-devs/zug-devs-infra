@@ -108,4 +108,9 @@ resource "databricks_postgres_endpoint" "dev" {
     suspend_timeout_duration = var.lakebase_suspend_timeout
     # Single compute, no HA: suspension stays available.
   }
+
+  # Branch creation implicitly creates a primary endpoint (same as
+  # production); adopt it instead of failing "read_write endpoint
+  # already exists" (Dec 29, 2026).
+  replace_existing = true
 }
