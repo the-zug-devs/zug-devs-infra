@@ -31,6 +31,7 @@ resource "azurerm_container_app" "hq" {
   container_app_environment_id = azurerm_container_app_environment.platform.id
   resource_group_name          = local.resource_group_name
   revision_mode                = "Single"
+  workload_profile_name        = "Consumption" # Azure-stamped default; declared to stop plan drift
   tags                         = merge(local.common_tags, { environment = "prd" })
 
   # User-assigned (not system-assigned) so the identity and its

@@ -137,6 +137,7 @@ resource "azurerm_container_app" "dev" {
   container_app_environment_id = azurerm_container_app_environment.platform.id
   resource_group_name          = local.resource_group_name
   revision_mode                = "Single"
+  workload_profile_name        = "Consumption" # Azure-stamped default; declared to stop plan drift
   tags                         = merge(local.common_tags, { environment = "dev" })
 
   # Own user-assigned identity (see keyvault.tf for why not
@@ -249,7 +250,7 @@ resource "azurerm_container_app" "dev" {
 resource "azapi_resource" "dev_auth" {
   count = var.enable_dev ? 1 : 0
 
-  type      = "Microsoft.App/containerApps/authConfigs@2024-03-01"
+  type      = "Microsoft.App/containerApps/authConfigs@2026-01-01"
   name      = "current"
   parent_id = azurerm_container_app.dev[0].id
   body      = local.easy_auth_body

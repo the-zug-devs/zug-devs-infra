@@ -34,6 +34,13 @@ resource "azuread_application" "easy_auth" {
   display_name     = "zug-devs-hq-easy-auth"
   sign_in_audience = "AzureADMyOrg" # single tenant
 
+  # identifier_uris is managed by the separate
+  # azuread_application_identifier_uri resource; without this,
+  # every plan proposes removing it here and re-adding it there.
+  lifecycle {
+    ignore_changes = [identifier_uris]
+  }
+
   # Deployer (CI OIDC principal or local user) + owner. Ownership
   # is what lets Application.ReadWrite.OwnedBy manage this app
   # without tenant-wide Application.ReadWrite.All.
