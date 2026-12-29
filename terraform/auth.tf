@@ -60,7 +60,7 @@ locals {
         }
       }
       login = {
-        # Token store off: API 2024-03-01 requires a blob SAS URL
+        # Token store off: API requires a blob SAS URL
         # setting to enable it, and the app reads identity from
         # Easy Auth headers, never stored tokens.
         tokenStore = {
@@ -72,7 +72,7 @@ locals {
 }
 
 resource "azapi_resource" "hq_auth" {
-  type      = "Microsoft.App/containerApps/authConfigs@2024-03-01"
+  type      = "Microsoft.App/containerApps/authConfigs@2026-01-01"
   name      = "current"
   parent_id = azurerm_container_app.hq.id
 
