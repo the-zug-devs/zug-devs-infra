@@ -38,6 +38,12 @@ resource "databricks_postgres_project" "platform" {
       suspend_timeout_duration = var.lakebase_suspend_timeout
     }
   }
+
+  # Destroy ordering for workspace replacement: the databricks
+  # provider talks to the OLD workspace host with a PAT from it,
+  # so Lakebase resources must be destroyed while that workspace
+  # still exists. See docs/databricks-workspace-recreation.md.
+  depends_on = [azurerm_databricks_workspace.platform]
 }
 
 # Adopt the implicitly created production branch. Naming
