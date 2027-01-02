@@ -14,18 +14,22 @@ Changing `no_public_ip` does **not** force workspace
 replacement in the current azurerm provider, and Azure rejects
 the in-place NPIP update on a managed-VNet workspace
 (`NetworkUpdateNotSupportedInManagedVnet`) — both learned from
-the failed first Phase A apply on 2027-01-01. A `terraform_data`
-+ `replace_triggered_by` trigger was tried next (PR #19) and
-also did not replace: `replace_triggered_by` fires only when
-the referenced resource is **updated or replaced**, never when
-it is **created**, so that plan merely created the trigger and
-still showed the workspace as an in-place update. Replacement
-is therefore forced by **renaming the workspace**
-(`dbw-zug-devs` → `dbw-zug-devs-platform`, default of
-`databricks_workspace_name` in `terraform/variables.tf`):
-`name` is force-new in azurerm, so a single plan shows the
-replacement. Do not rename it back afterwards — that would
-force another replacement. Replacement
+the failed first Phase A apply on 2027-01-01. Replacement is
+forced by a `terraform_data` + `replace_triggered_by` trigger
+(PR #19), with one sharp edge: `replace_triggered_by` fires
+only when the referenced resource is **updated or replaced**,
+never when it is **created**. The apply that created the
+trigger (2027-01-01, after `ENABLE_LAKEBASE=false` was wired)
+destroyed the Lakebase project and production branch but
+still showed the workspace as an in-place update, which Azure
+rejected again. The trigger now exists in state, so **bumping
+its `input`** plans an in-place update of `terraform_data`,
+and that update fires `replace_triggered_by` — the next plan
+shows the workspace replacement. (`triggers_replace` on the
+`terraform_data` is not needed; it would replace the trigger
+itself, and an input update is sufficient.) Remove the
+trigger and lifecycle block in a follow-up once recreation
+completes. Replacement
 changes the workspace host and invalidates the PAT the
 databricks provider authenticates with, while the Lakebase
 project/branches/endpoints and the app service principals are
@@ -68,18 +72,20 @@ true) even though `ENABLE_LAKEBASE=false` was set. **Do not
 approve any Phase A plan that creates service principals or
 Lakebase resources** — that means the wiring is still wrong.
 
-**State after the failed first Phase A apply (2027-01-01):**
-both Lakebase endpoints and the dev branch are already
-destroyed; the production branch and the project remain (the
-production branch is protected — `spec.is_protected = true` in
-`terraform/lakebase.tf`, which is wanted in steady state — and
-Databricks refuses to delete a protected branch); the
-workspace is unchanged, NAT gateway still billing;
-`ENABLE_LAKEBASE` is `false`. The post-#19 plan (11 create,
-4 update — SP/Lakebase creates, workspace update) was **not**
-approved, so nothing from it applied. Re-running Phase A
-converges from exactly this state once the steps below are
-done.
+**State as of 2027-01-01 evening, after two partial Phase A
+applies:** Lakebase is **fully destroyed** (endpoints, dev
+branch, production branch — unprotected by the owner first —
+and project); `terraform_data.databricks_workspace_recreation`
+**exists in state**; the workspace is still the old SCC
+version, NAT gateway still billing, because both applies
+failed at the in-place workspace modify
+(`NetworkUpdateNotSupportedInManagedVnet`);
+`ENABLE_LAKEBASE` is `false` (variable and secret). Whether
+the managed-resource-group budget was created is unconfirmed
+— it may appear as a create in the next plan. The remaining
+Phase A work is only: bump the trigger input (this PR),
+replace the workspace, create the budget if it is not there
+yet.
 
 1. Paste the workflow line above, and set the GitHub variable
    `ENABLE_LAKEBASE` to `false` **before merging** the infra
@@ -90,7 +96,8 @@ done.
    `false` until Phase A completes.)
 2. **Unprotect the production Lakebase branch** in the old
    workspace before re-running Phase A, or the branch destroy
-   fails again with "cannot delete protected branch". In the
+   fails again with "cannot delete protected branch". (Done
+   2027-01-01; branch and project since destroyed.) In the
    Databricks UI: Lakebase project → Branches → `production`
    → unprotect (exact UI wording unverified — look for a
    protect/unprotect toggle or menu item on the branch).
@@ -100,25 +107,25 @@ done.
    stays in `lakebase.tf` — protection is wanted in steady
    state; unprotecting is a one-time teardown step, and Phase
    B recreates the branch protected.
-3. Merge the infra PR. The merge plan must show, and only show
-   in the Databricks/Lakebase area:
-   - destroy: Lakebase project + production branch (endpoints
-     and dev branch already destroyed in the partial apply;
-     plus the app SPs / Key Vault SP secrets / database env on
-     both Container Apps, if a previous apply created them);
+3. Merge the trigger-input-bump PR. The merge plan must show,
+   and only show:
+   - update in place:
+     `terraform_data.databricks_workspace_recreation`
+     (input `...-false` → `...-false-v2`);
    - **replace** (not modify):
      `azurerm_databricks_workspace.platform`
-     (name `dbw-zug-devs` → `dbw-zug-devs-platform`, force-new;
-     no_public_ip true → false rides along). If the plan shows
-     the workspace as an in-place update/modify, **stop — do
-     not approve**; Azure will reject it again
-     (`NetworkUpdateNotSupportedInManagedVnet`). Likewise stop
-     if the plan **creates** any service principal, Lakebase
-     branch/endpoint, or Key Vault SP secret — that means
-     `enable_lakebase` is still evaluating true and the
-     workflow wiring above is not in effect;
-   - create: the managed-resource-group budget (already
-     created if the partial apply got that far).
+     ("will be replaced due to changes in
+     replace_triggered_by"; no_public_ip true → false rides
+     along). If the plan shows the workspace as an in-place
+     update/modify, **stop — do not approve**; Azure will
+     reject it again (`NetworkUpdateNotSupportedInManagedVnet`).
+     Likewise stop if the plan **creates** any service
+     principal, Lakebase branch/endpoint, or Key Vault SP
+     secret — that means `enable_lakebase` is evaluating true
+     again and the workflow wiring above is not in effect;
+   - create: the managed-resource-group budget, only if the
+     partial applies did not already create it.
+   Nothing else. Lakebase destroys are already done.
    The plan runs against the **old** host with the **old** PAT —
    both are still valid at plan time, and `depends_on` keeps
    them valid through the destroys at apply time.
@@ -175,7 +182,8 @@ done.
   the production branch (Phase A step 2); workspace shown as
   modify instead of replace → do not approve (a
   `replace_triggered_by` trigger does not fire on creation of
-  the referenced resource; the rename is the forcing change);
+  the referenced resource; bumping its `input` once it exists
+  in state is the forcing change);
   service principals / Lakebase resources shown as creates →
   `enable_lakebase` is evaluating true, fix the workflow
   wiring, do not approve. Do not flip the variable or secrets
