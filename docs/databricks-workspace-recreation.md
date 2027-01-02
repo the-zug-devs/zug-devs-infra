@@ -14,10 +14,18 @@ Changing `no_public_ip` does **not** force workspace
 replacement in the current azurerm provider, and Azure rejects
 the in-place NPIP update on a managed-VNet workspace
 (`NetworkUpdateNotSupportedInManagedVnet`) — both learned from
-the failed first Phase A apply on 2027-01-01. Replacement is
-forced explicitly in code (`terraform_data` +
-`replace_triggered_by` in `terraform/databricks.tf`; remove
-both in a follow-up after recreation completes). Replacement
+the failed first Phase A apply on 2027-01-01. A `terraform_data`
++ `replace_triggered_by` trigger was tried next (PR #19) and
+also did not replace: `replace_triggered_by` fires only when
+the referenced resource is **updated or replaced**, never when
+it is **created**, so that plan merely created the trigger and
+still showed the workspace as an in-place update. Replacement
+is therefore forced by **renaming the workspace**
+(`dbw-zug-devs` → `dbw-zug-devs-platform`, default of
+`databricks_workspace_name` in `terraform/variables.tf`):
+`name` is force-new in azurerm, so a single plan shows the
+replacement. Do not rename it back afterwards — that would
+force another replacement. Replacement
 changes the workspace host and invalidates the PAT the
 databricks provider authenticates with, while the Lakebase
 project/branches/endpoints and the app service principals are
@@ -41,10 +49,24 @@ the workspace.
 
 ## Phase A — tear down Lakebase, replace the workspace
 
-Prerequisite: `TF_VAR_enable_lakebase` must reach the workflow
-from a GitHub **variable** (not hard-coded in the workflow), so
-it can be flipped between phases without a workflow edit:
-`TF_VAR_enable_lakebase: ${{ vars.ENABLE_LAKEBASE }}`.
+Prerequisite — workflow wiring (owner pastes; the Muse GitHub
+App has no workflows permission): in
+`.github/workflows/terraform.yml`, `TF_VAR_enable_lakebase`
+must read the GitHub **variable**, defaulting to `false` when
+unset, so it can be flipped between phases without a workflow
+edit. The exact line, replacing any hard-coded or secret-sourced
+`TF_VAR_enable_lakebase` entry in the workflow `env:`:
+
+```yaml
+  TF_VAR_enable_lakebase: ${{ vars.ENABLE_LAKEBASE || 'false' }}
+```
+
+Without this line the variable is ignored: on 2027-01-01 the
+post-#19 plan created the service principals, Lakebase
+endpoints, and dev branch (i.e. `enable_lakebase` evaluated
+true) even though `ENABLE_LAKEBASE=false` was set. **Do not
+approve any Phase A plan that creates service principals or
+Lakebase resources** — that means the wiring is still wrong.
 
 **State after the failed first Phase A apply (2027-01-01):**
 both Lakebase endpoints and the dev branch are already
@@ -53,14 +75,18 @@ production branch is protected — `spec.is_protected = true` in
 `terraform/lakebase.tf`, which is wanted in steady state — and
 Databricks refuses to delete a protected branch); the
 workspace is unchanged, NAT gateway still billing;
-`ENABLE_LAKEBASE` is `false`. Re-running Phase A converges
-from exactly this state once the two steps below are done.
+`ENABLE_LAKEBASE` is `false`. The post-#19 plan (11 create,
+4 update — SP/Lakebase creates, workspace update) was **not**
+approved, so nothing from it applied. Re-running Phase A
+converges from exactly this state once the steps below are
+done.
 
-1. Set the GitHub variable `ENABLE_LAKEBASE` to `false`
-   **before merging** the infra PR. The PR plan then already
-   shows the Phase A shape; merging with it still `true` would
-   plan Lakebase/SP creation against the old workspace in the
-   same apply that replaces it. (Done 2027-01-01; it stays
+1. Paste the workflow line above, and set the GitHub variable
+   `ENABLE_LAKEBASE` to `false` **before merging** the infra
+   PR. The PR plan then already shows the Phase A shape;
+   merging with it still effectively `true` would plan
+   Lakebase/SP creation against the old workspace in the same
+   apply that replaces it. (Variable set 2027-01-01; it stays
    `false` until Phase A completes.)
 2. **Unprotect the production Lakebase branch** in the old
    workspace before re-running Phase A, or the branch destroy
@@ -82,11 +108,15 @@ from exactly this state once the two steps below are done.
      both Container Apps, if a previous apply created them);
    - **replace** (not modify):
      `azurerm_databricks_workspace.platform`
-     (no_public_ip true → false, forced by `terraform_data` +
-     `replace_triggered_by`). If the plan shows the workspace
-     as an in-place update/modify, **stop — do not approve**;
-     Azure will reject it again
-     (`NetworkUpdateNotSupportedInManagedVnet`);
+     (name `dbw-zug-devs` → `dbw-zug-devs-platform`, force-new;
+     no_public_ip true → false rides along). If the plan shows
+     the workspace as an in-place update/modify, **stop — do
+     not approve**; Azure will reject it again
+     (`NetworkUpdateNotSupportedInManagedVnet`). Likewise stop
+     if the plan **creates** any service principal, Lakebase
+     branch/endpoint, or Key Vault SP secret — that means
+     `enable_lakebase` is still evaluating true and the
+     workflow wiring above is not in effect;
    - create: the managed-resource-group budget (already
      created if the partial apply got that far).
    The plan runs against the **old** host with the **old** PAT —
@@ -143,8 +173,12 @@ from exactly this state once the two steps below are done.
   replacement retries). Two failure modes already seen
   (2027-01-01): "cannot delete protected branch" → unprotect
   the production branch (Phase A step 2); workspace shown as
-  modify instead of replace → the `terraform_data` trigger is
-  missing, do not approve. Do not flip the variable or secrets
+  modify instead of replace → do not approve (a
+  `replace_triggered_by` trigger does not fire on creation of
+  the referenced resource; the rename is the forcing change);
+  service principals / Lakebase resources shown as creates →
+  `enable_lakebase` is evaluating true, fix the workflow
+  wiring, do not approve. Do not flip the variable or secrets
   until Phase A completes and outputs show the new host.
 - Phase B failure: fix forward with `ENABLE_LAKEBASE=true` and
   the new host/PAT; creates are idempotent. Never point the
