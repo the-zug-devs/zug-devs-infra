@@ -48,9 +48,9 @@ variable "zug_devs_agent_api_key" {
 }
 
 variable "databricks_workspace_name" {
-  description = "Name of the Azure Databricks workspace hosting paid Lakebase."
+  description = "Name of the Azure Databricks workspace hosting paid Lakebase. Renamed dbw-zug-devs -> dbw-zug-devs-platform on 2027-01-01 deliberately: name is force-new in azurerm, and that rename is what forces the one-time workspace replacement removing the SCC NAT gateway (see terraform/databricks.tf and docs/databricks-workspace-recreation.md). Do not rename back — that would force another replacement."
   type        = string
-  default     = "dbw-zug-devs"
+  default     = "dbw-zug-devs-platform"
 }
 
 variable "databricks_host" {
