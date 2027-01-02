@@ -83,6 +83,17 @@ resource "azurerm_role_assignment" "key_vault_secrets_officer_deployer" {
   principal_id         = data.azurerm_client_config.current.object_id
 }
 
+# Human owner reads/writes secrets too: Owner/Contributor at
+# subscription or resource-group scope does NOT grant Key Vault
+# data-plane access, so without this the owner cannot view secret
+# values in the portal (hit Jan 2, 2027, retrieving the Databricks
+# service-principal secret to run migrations locally).
+resource "azurerm_role_assignment" "key_vault_secrets_officer_owner" {
+  scope                = azurerm_key_vault.prd.id
+  role_definition_name = "Key Vault Secrets Officer"
+  principal_id         = var.owner_entra_object_id
+}
+
 # App reads secrets, nothing more.
 resource "azurerm_role_assignment" "key_vault_secrets_user_app" {
   scope                = azurerm_key_vault.prd.id

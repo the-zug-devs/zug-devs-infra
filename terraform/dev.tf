@@ -82,6 +82,16 @@ resource "azurerm_role_assignment" "key_vault_secrets_officer_deployer_dev" {
   principal_id         = data.azurerm_client_config.current.object_id
 }
 
+# Human owner on the dev vault too (see keyvault.tf: management-plane
+# roles do not grant Key Vault data-plane access).
+resource "azurerm_role_assignment" "key_vault_secrets_officer_owner_dev" {
+  count = var.enable_dev ? 1 : 0
+
+  scope                = azurerm_key_vault.dev[0].id
+  role_definition_name = "Key Vault Secrets Officer"
+  principal_id         = var.owner_entra_object_id
+}
+
 resource "azurerm_role_assignment" "key_vault_secrets_user_dev" {
   count = var.enable_dev ? 1 : 0
 
