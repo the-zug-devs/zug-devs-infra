@@ -1,10 +1,12 @@
 # ACA Easy Auth (Entra ID) — decided 2026-12-25.
 #
 # Humans: Entra-gated browser surface, unauthenticated requests
-# redirect to login. Agent: /api/wealth/* is exempted at the edge
-# so Muse can read/write metrics with the API key; the app itself
-# authorizes those routes (principal header OR X-API-Key — see
-# zug-devs-hq app/auth.py). /api/health is exempt for probes.
+# redirect to login; /api/wealth/* sits behind Easy Auth so the
+# principal header is injected for the browser. Agent: only
+# /api/agent/* is exempted at the edge so Muse can read/write
+# metrics with the API key (API-key only there; exempt paths get
+# no principal header and one could be spoofed — see zug-devs-hq
+# app/auth.py). /api/health is exempt for probes.
 # Gym/food reads stay behind Easy Auth; their POSTs are API-key
 # gated in-app but NOT edge-exempt, so machine writes there would
 # need the same exemption + dual-auth treatment later.
@@ -35,7 +37,7 @@ locals {
         redirectToProvider          = "azureactivedirectory"
         excludedPaths = [
           "/api/health",
-          "/api/wealth/*",
+          "/api/agent/*",
         ]
       }
       identityProviders = {
@@ -60,7 +62,7 @@ locals {
         }
       }
       login = {
-        # Token store off: API 2024-03-01 requires a blob SAS URL
+        # Token store off: API requires a blob SAS URL
         # setting to enable it, and the app reads identity from
         # Easy Auth headers, never stored tokens.
         tokenStore = {
@@ -72,7 +74,7 @@ locals {
 }
 
 resource "azapi_resource" "hq_auth" {
-  type      = "Microsoft.App/containerApps/authConfigs@2024-03-01"
+  type      = "Microsoft.App/containerApps/authConfigs@2026-01-01"
   name      = "current"
   parent_id = azurerm_container_app.hq.id
 
