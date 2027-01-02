@@ -45,15 +45,15 @@ resource "azurerm_container_app" "hq" {
   # Secrets are Key Vault references (keyvault.tf), never plain
   # values. Versionless URIs: rotating a secret in the vault is
   # picked up by ACA within ~30 minutes with an automatic revision
-  # restart. Optional secrets are only declared once real values
-  # exist — the app runs fail-closed without them (DB endpoints 503
-  # until LAKEBASE_DATABASE_URL is set, agent writes 503 until
-  # ZUG_DEVS_AGENT_API_KEY is set).
+  # restart. The app runs fail-closed without them: with
+  # enable_lakebase=false no database env is declared at all (DB
+  # endpoints 503), and agent writes 503 until
+  # ZUG_DEVS_AGENT_API_KEY is set.
   dynamic "secret" {
-    for_each = nonsensitive(var.lakebase_database_url != "") ? toset(["set"]) : toset([])
+    for_each = var.enable_lakebase ? toset(["set"]) : toset([])
     content {
-      name                = "lakebase-database-url-prd"
-      key_vault_secret_id = azurerm_key_vault_secret.lakebase_database_url[0].versionless_id
+      name                = "databricks-client-secret-prd"
+      key_vault_secret_id = azurerm_key_vault_secret.databricks_client_secret_prd[0].versionless_id
       identity            = azurerm_user_assigned_identity.hq.id
     }
   }
@@ -103,11 +103,30 @@ resource "azurerm_container_app" "hq" {
         value = "true"
       }
 
+      # Lakebase service-principal OAuth (databricks_service_principals.tf):
+      # the app mints 60-minute database credentials from the SP
+      # secret on each new connection. Identifiers/host are plain
+      # env; only the secret is a Key Vault reference.
       dynamic "env" {
-        for_each = nonsensitive(var.lakebase_database_url != "") ? toset(["set"]) : toset([])
+        for_each = var.enable_lakebase ? {
+          DATABRICKS_HOST                 = var.databricks_host
+          DATABRICKS_CLIENT_ID            = databricks_service_principal.app_prd[0].application_id
+          LAKEBASE_ENDPOINT_RESOURCE_NAME = databricks_postgres_endpoint.primary[0].name
+          PGHOST                          = databricks_postgres_endpoint.primary[0].status.hosts.host
+          PGUSER                          = databricks_service_principal.app_prd[0].application_id
+          PGDATABASE                      = "databricks_postgres"
+        } : {}
         content {
-          name        = "LAKEBASE_DATABASE_URL"
-          secret_name = "lakebase-database-url-prd"
+          name  = env.key
+          value = env.value
+        }
+      }
+
+      dynamic "env" {
+        for_each = var.enable_lakebase ? toset(["set"]) : toset([])
+        content {
+          name        = "DATABRICKS_CLIENT_SECRET"
+          secret_name = "databricks-client-secret-prd"
         }
       }
 

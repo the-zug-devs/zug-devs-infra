@@ -1,15 +1,37 @@
 # Azure Databricks workspace: hosts paid Lakebase (the database).
 #
-# Premium SKU is required for Unity Catalog and Lakebase. The workspace
-# itself costs nothing idle — Databricks bills only for compute that
-# runs, and Lakebase scales to zero. Paid tiers contractually exclude
-# training on customer data, unlike Databricks Free Edition; that is
-# why real wealth/health values may live in this Lakebase and never
-# in a Free Edition one. See zug-devs-hq docs/architecture.md.
+# Premium SKU is required for Unity Catalog and Lakebase. Paid
+# tiers contractually exclude training on customer data, unlike
+# Databricks Free Edition; that is why real wealth/health values
+# may live in this Lakebase and never in a Free Edition one. See
+# zug-devs-hq docs/architecture.md.
 #
-# The Lakebase project/branch/endpoint are in lakebase.tf (phase-2,
-# enable_lakebase), pinned to minimum scale-to-zero. Its connection
-# string then feeds var.lakebase_database_url for the Container App secret.
+# COST TRAP (found 2027-01-01, owner-approved fix): this file
+# originally never set custom_parameters.no_public_ip, and the
+# Azure API defaults enableNoPublicIp=true — Secure Cluster
+# Connectivity on a managed VNet, which auto-creates an hourly
+# NAT gateway (~$1.20/day, ~$36/month) in the managed resource
+# group even though the workspace itself bills nothing idle.
+# December 2026 actuals: $3.60 total, $3.23 of it NAT Gateway +
+# $0.36 Virtual Network in rg-zug-devs-databricks-managed,
+# everything else under a cent. This platform runs NO classic
+# compute (Lakebase is serverless, the app is on Container Apps),
+# so SCC buys nothing here: no_public_ip=false, explicitly,
+# forever. Do not remove it.
+#
+# Changing no_public_ip forces workspace replacement, which
+# changes the workspace host and invalidates the PAT the
+# databricks provider authenticates with — recreation is a
+# two-phase apply, sequenced in
+# docs/databricks-workspace-recreation.md. Read it before
+# approving any plan that replaces this resource.
+#
+# The Lakebase project/branch/endpoint are in lakebase.tf
+# (enable_lakebase), pinned to minimum scale-to-zero. Apps
+# authenticate to it as per-environment Databricks service
+# principals (databricks_service_principals.tf), minting
+# 60-minute OAuth database credentials — no connection string
+# anywhere.
 
 resource "azurerm_databricks_workspace" "platform" {
   name                        = var.databricks_workspace_name
@@ -18,4 +40,10 @@ resource "azurerm_databricks_workspace" "platform" {
   sku                         = "premium"
   managed_resource_group_name = "rg-zug-devs-databricks-managed"
   tags                        = local.common_tags
+
+  custom_parameters {
+    # See COST TRAP above: false = no SCC managed VNet, no NAT
+    # gateway. Changing this replaces the workspace.
+    no_public_ip = false
+  }
 }

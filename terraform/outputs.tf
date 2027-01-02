@@ -29,7 +29,7 @@ output "lakebase_project_name" {
 }
 
 output "lakebase_endpoint_name" {
-  description = "Lakebase primary endpoint resource path; connection host/credentials come from the workspace UI or API, never from Terraform outputs."
+  description = "Lakebase primary endpoint resource path (app env LAKEBASE_ENDPOINT_RESOURCE_NAME)."
   value       = var.enable_lakebase ? databricks_postgres_endpoint.primary[0].name : ""
 }
 
@@ -69,7 +69,7 @@ output "lakebase_dev_branch_name" {
 }
 
 output "lakebase_dev_endpoint_name" {
-  description = "Lakebase dev endpoint resource path; connection host/credentials come from the workspace UI or API, never from Terraform outputs."
+  description = "Lakebase dev endpoint resource path (dev app env LAKEBASE_ENDPOINT_RESOURCE_NAME)."
   value       = var.enable_lakebase && var.enable_dev ? databricks_postgres_endpoint.dev[0].name : ""
 }
 
@@ -81,4 +81,14 @@ output "easy_auth_client_id" {
 output "easy_auth_client_secret_end_date" {
   description = "Expiry of the Terraform-generated Easy Auth client secret. Rotate before this by bumping var.entra_client_secret_rotation_id and applying."
   value       = azuread_application_password.easy_auth.end_date
+}
+
+output "lakebase_service_principal_client_id_prd" {
+  description = "Client ID (application ID) of the zug-devs-app-prd Databricks service principal — identifier, not a secret. Needed for the one-time Postgres role creation on the production branch (see databricks_service_principals.tf). Empty until enable_lakebase."
+  value       = var.enable_lakebase ? databricks_service_principal.app_prd[0].application_id : ""
+}
+
+output "lakebase_service_principal_client_id_dev" {
+  description = "Client ID (application ID) of the zug-devs-app-dev Databricks service principal — identifier, not a secret. Needed for the one-time Postgres role creation on the dev branch (see databricks_service_principals.tf). Empty until enable_lakebase + enable_dev."
+  value       = var.enable_lakebase && var.enable_dev ? databricks_service_principal.app_dev[0].application_id : ""
 }

@@ -26,7 +26,12 @@ Everything in one Azure subscription (pay-as-you-go), region
   exclude training on customer data; Free Edition reserves training
   rights, so real wealth/health values live only in paid Lakebase.
   Lakebase scales to zero; expected cost pennies to a few
-  dollars/month.
+  dollars/month. The workspace sets `no_public_ip = false`
+  explicitly: the Azure default (SCC managed VNet) auto-creates
+  an hourly NAT gateway (~$36/month) in the managed resource
+  group, which this platform — no classic compute — does not
+  need. See `terraform/databricks.tf` and
+  `docs/databricks-workspace-recreation.md`.
 - **State:** ADLS Gen2 storage, outside Terraform (see below).
 - Full decision record, diagram, and costs:
   [zug-devs-hq/docs/architecture.md](https://github.com/the-zug-devs/zug-devs-hq/blob/main/docs/architecture.md).
@@ -181,10 +186,11 @@ via the `azurerm` backend (`terraform/backend.tf`):
   RBAC a real isolation boundary: each app identity holds Secrets
   User on its own vault only and cannot read the other
   environment's secrets. Per-environment secrets carry a `-prd` /
-  `-dev` suffix — `lakebase-database-url-prd`,
+  `-dev` suffix — `databricks-client-secret-prd` (the prd
+  service principal's OAuth secret, Terraform-generated),
   `zug-devs-agent-api-key-prd` (the agent client credential —
   Muse, distinct from Entra human auth) in the prd vault,
-  `lakebase-database-url-dev`, `zug-devs-agent-api-key-dev` in
+  `databricks-client-secret-dev`, `zug-devs-agent-api-key-dev` in
   the dev vault — plus `entra-client-secret` stored as a copy in
   **both** vaults (one Terraform-managed Entra registration for
   both apps, so no suffix; each app reads only its own vault;
@@ -195,14 +201,36 @@ via the `azurerm` backend (`terraform/backend.tf`):
   reads them as Key Vault references (versionless URIs) via a
   user-assigned identity holding Key Vault Secrets User; the
   deployer holds Secrets Officer.
-- **Rotation:** update the variable and apply, or set a new secret
-  version in that environment's vault directly (`az keyvault secret set --vault-name kv-zug-devs-prd` / `kv-zug-devs-dev`) — ACA
-  picks up versionless references within ~30 minutes and restarts
-  consuming revisions. If you rotate in the vault only, also update
-  the variable source, or the next Terraform apply reverts it.
-- The Lakebase project itself is created inside the Databricks
-  workspace once it exists; its connection string then feeds
-  `TF_VAR_lakebase_database_url`.
+- **Rotation:** supplied secrets — update the variable and apply.
+  Terraform-generated secrets (Entra, Databricks service
+  principals) — bump the matching rotation-id variable
+  (`entra_client_secret_rotation_id` /
+  `databricks_service_principal_secret_rotation_id`) and apply;
+  ACA picks up versionless references within ~30 minutes and
+  restarts consuming revisions. Rotating in the vault only
+  leaves Terraform state holding the old value for the next
+  apply to revert.
+- **Lakebase auth is service-principal OAuth, no connection
+  string.** With `enable_lakebase=true`, Terraform creates one
+  Databricks service principal per environment
+  (`zug-devs-app-prd` / `zug-devs-app-dev`, workspace access
+  only, 365-day OAuth secret) and wires each app with
+  `DATABRICKS_HOST`, `DATABRICKS_CLIENT_ID`,
+  `LAKEBASE_ENDPOINT_RESOURCE_NAME`, `PGHOST`, `PGUSER`,
+  `PGDATABASE` plus `DATABRICKS_CLIENT_SECRET` as a Key Vault
+  reference. The app mints 60-minute database credentials per
+  connection. The generated secret exists in Databricks,
+  Terraform state (private, Entra-auth-only), the encrypted
+  1-day plan artifact, the environment's Key Vault, and the
+  Container App secret env — never a variable or output. Rotate
+  before the 365-day expiry via the rotation-id bump above.
+  One-time after first apply, per branch in the Lakebase SQL
+  editor (client IDs are Terraform outputs
+  `lakebase_service_principal_client_id_prd` / `_dev`; prod
+  branch gets prd, dev branch gets dev):
+  `CREATE EXTENSION IF NOT EXISTS databricks_auth;`
+  `SELECT databricks_create_role('<client-id>', 'SERVICE_PRINCIPAL');`
+  plus CONNECT / schema grants for that role.
 
 ## Environments
 
@@ -237,7 +265,8 @@ terraform/
   keyvault.tf        prd Key Vault (kv-zug-devs-prd) + RBAC + identity + secrets
   dev.tf             dev environment (app, identity, kv-zug-devs-dev, auth)
   lakebase.tf        Lakebase project/branch/endpoint (min CU, 60s suspend)
-  budget.tf          $10/mo budget alert guardrail
+  databricks_service_principals.tf  per-env SPs for Lakebase OAuth auth
+  budget.tf          $10/mo budget alerts (platform + Databricks managed RG)
   auth.tf            ACA Easy Auth (Entra) via azapi; /api/wealth/* exempt
   entra.tf           Easy Auth app registration (Terraform-managed)
   databricks.tf      Azure Databricks workspace (Premium, for Lakebase)
@@ -245,6 +274,7 @@ terraform/
   outputs.tf         app URL, workspace URL
 docs/
   entra-easy-auth.md   manual OIDC bootstrap + Terraform-managed Easy Auth
+  databricks-workspace-recreation.md  two-phase workspace replacement (NAT fix)
 scripts/
   bootstrap-state.sh   one-time Azure state-account bootstrap
 .github/workflows/terraform.yml
