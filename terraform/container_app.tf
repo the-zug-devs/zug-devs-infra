@@ -103,6 +103,15 @@ resource "azurerm_container_app" "hq" {
         value = "true"
       }
 
+      # API-key requests act as the owner (zug-devs-hq app/auth.py);
+      # without this the app 503s every agent call. Same variable
+      # Easy Auth assignment uses; value supplied via TF_VAR, never
+      # committed.
+      env {
+        name  = "ZUG_OWNER_ENTRA_OID"
+        value = var.owner_entra_object_id
+      }
+
       # Lakebase service-principal OAuth (databricks_service_principals.tf):
       # the app mints 60-minute database credentials from the SP
       # secret on each new connection. Identifiers/host are plain

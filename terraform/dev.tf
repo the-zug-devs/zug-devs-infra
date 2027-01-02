@@ -212,6 +212,12 @@ resource "azurerm_container_app" "dev" {
         value = "true"
       }
 
+      # API-key requests act as the owner; see container_app.tf.
+      env {
+        name  = "ZUG_OWNER_ENTRA_OID"
+        value = var.owner_entra_object_id
+      }
+
       # Lakebase service-principal OAuth, dev SP + dev branch
       # endpoint (see container_app.tf / databricks_service_principals.tf).
       dynamic "env" {
